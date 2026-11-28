@@ -5,7 +5,7 @@ import {
 } from "@/lib/digivoice/billing"
 import type {
   AppState,
-  DailySalesPoint,
+
   EmailEvent,
   EmailStatus,
   Invoice,
@@ -438,7 +438,7 @@ for (const [index, seed] of finalizedSeeds.entries()) {
       recipient: seed.order.customerEmail ?? "customer@example.com",
       subject: `Invoice ${invoice.number} from ${shop.name}`,
       status: seed.emailStatus,
-      providerId: `resend_${Math.random().toString(36).slice(2, 10)}`,
+      providerId: `sample_${seed.order.id}`,
       at: atIso,
     })
   }
@@ -489,48 +489,6 @@ const tasks: PriorityTask[] = [
   },
 ]
 
-function dailySalesSeed(): DailySalesPoint[] {
-  let seed = 20261127
-  const random = () => {
-    seed = (seed * 1_664_525 + 1_013_904_223) % 4_294_967_296
-    return seed / 4_294_967_296
-  }
-  const out: DailySalesPoint[] = []
-  for (let i = 179; i >= 0; i--) {
-    const d = new Date(NOW)
-    d.setDate(d.getDate() - i)
-    const weekday = d.getDay()
-    const weekend = weekday === 0 || weekday === 6
-    const base = weekend ? 10_500 : 13_800
-    const grocery = Math.round(base * 100 * (0.78 + random() * 0.28))
-    const dairy = Math.round(2_350 * 100 * (0.72 + random() * 0.4))
-    const household = Math.round(1_450 * 100 * (0.65 + random() * 0.5))
-    out.push({
-      date: dayKey(d),
-      groceryPaise: grocery,
-      dairyPaise: dairy,
-      householdPaise: household,
-      totalPaise: grocery + dairy + household,
-      orders: 14 + Math.round(random() * 13),
-    })
-  }
-  const today = out[out.length - 1]
-  if (today) {
-    const todayActual = orders
-      .filter((order) => order.finalizedAt && dayKey(order.finalizedAt) === today.date)
-      .reduce((sum, order) => sum + order.totalPaise, 0)
-    if (todayActual > 0) {
-      today.totalPaise = todayActual + Math.round(4_200 * 100)
-      today.groceryPaise = Math.round(today.totalPaise * 0.62)
-      today.dairyPaise = Math.round(today.totalPaise * 0.22)
-      today.householdPaise =
-        today.totalPaise - today.groceryPaise - today.dairyPaise
-      today.orders = 9
-    }
-  }
-  return out
-}
-
 const voiceLogs: VoiceCommandLog[] = [
   {
     id: "vc-seed-1",
@@ -579,6 +537,6 @@ export function createSeedState(): AppState {
     emailEvents,
     tasks,
     voiceLogs,
-    dailySales: dailySalesSeed(),
+    dailySales: [],
   }
 }

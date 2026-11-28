@@ -76,7 +76,7 @@ export function DigiVoiceApp() {
     clearConfirmation,
     notice,
     dismissNotice,
-    resetDemo,
+    shared, smtp,
     notify,
   } = useDigiVoice()
   const { theme, setTheme } = useTheme()
@@ -97,8 +97,27 @@ export function DigiVoiceApp() {
 
   React.useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" })
-    setMoreOpen(false)
   }, [view])
+
+  React.useEffect(() => {
+    if (!voiceOpen && !moreOpen && !confirmation) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]')
+    const dialog = dialogs[dialogs.length - 1]
+    const focusable = () => Array.from(dialog?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]') ?? []).filter(el => el.getClientRects().length)
+    const controls = focusable()
+    if (!dialog?.contains(document.activeElement)) controls[0]?.focus()
+    const trap = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return
+      const items = focusable()
+      if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items.at(-1)?.focus() }
+      if (!event.shiftKey && document.activeElement === items.at(-1)) { event.preventDefault(); items[0]?.focus() }
+    }
+    document.addEventListener("keydown", trap)
+    const previous = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => { document.body.style.overflow = previous; document.removeEventListener("keydown", trap); opener?.focus({ preventScroll: true }) }
+  }, [voiceOpen, moreOpen, confirmation])
 
   if (!hydrated) {
     return <BootSplash />
@@ -107,7 +126,7 @@ export function DigiVoiceApp() {
   const urgent = activeCarts.filter((order) => order.priority === "URGENT").length
 
   return (
-    <div className="relative min-h-svh overflow-x-hidden">
+    <div className="relative min-h-svh overflow-x-clip">
       <a
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[80] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
         href="#app-main"
@@ -124,7 +143,7 @@ export function DigiVoiceApp() {
       />
 
       <div className="relative z-10 flex min-h-svh">
-        <aside className="no-print sticky top-0 hidden h-svh w-[248px] shrink-0 flex-col border-border/60 border-r bg-card/35 px-4 py-4 backdrop-blur-md lg:flex">
+        <aside className="no-print sticky top-0 hidden h-svh w-[248px] overflow-y-auto shrink-0 flex-col border-border/60 border-r bg-card/35 px-4 py-4 backdrop-blur-md lg:flex">
           <div className="flex items-center gap-2.5">
             <ShopMark />
             <div className="min-w-0">
@@ -192,7 +211,7 @@ export function DigiVoiceApp() {
             <dl className="mt-2.5 space-y-1.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted-foreground">Active carts</dt>
-                <dd className="font-semibold tabular">{activeCarts.length}/5</dd>
+                <dd className="font-semibold tabular">{activeCarts.length}/{state.shop.maxActiveCarts ?? 5}</dd>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-muted-foreground">Urgent</dt>
@@ -216,7 +235,7 @@ export function DigiVoiceApp() {
           </div>
 
           <p className="mt-3 px-1 text-[10px] text-muted-foreground/80">
-            Demo data stays in this browser. Reset any time from Settings.
+            {shared ? "Private shop workspace · shared database" : "Demo data stays in this browser. Reset from Settings."}
           </p>
         </aside>
 
@@ -276,13 +295,10 @@ export function DigiVoiceApp() {
                       label: "Catalogue",
                       onSelect: () => setView("catalogue"),
                     },
-                    {
-                      label: "Reset demo",
-                      onSelect: () => resetDemo(),
-                    },
+
                   ]}
                   onSignOut={() =>
-                    notify("This demo keeps you signed in locally.", "info")
+                    notify("Close the browser session to leave this workspace.", "info")
                   }
                   onThemeChange={(next) => setTheme(next)}
                   status="online"
@@ -347,7 +363,7 @@ export function DigiVoiceApp() {
         </div>
 
         <aside className="no-print sticky top-0 hidden h-svh w-[356px] shrink-0 border-border/60 border-l bg-card/20 px-4 py-4 backdrop-blur-md xl:flex">
-          <div className="panel h-full min-h-0 w-full p-4">
+          <div className="panel h-full overflow-y-auto overscroll-contain min-h-0 w-full p-4">
             <VoiceConsole />
           </div>
         </aside>
@@ -355,7 +371,7 @@ export function DigiVoiceApp() {
 
       <nav
         aria-label="Mobile navigation"
-        className="no-print fixed inset-x-3 bottom-3 z-40 flex h-14 items-center justify-around rounded-full border border-border/70 bg-card/90 px-1.5 shadow-[0_22px_60px_-30px_rgba(20,44,32,0.7)] backdrop-blur-xl md:hidden"
+        className="no-print fixed inset-x-3 bottom-3 z-40 flex h-14 items-center justify-around rounded-full border border-border/70 bg-card/90 px-1.5 shadow-[0_22px_60px_-30px_rgba(20,44,32,0.7)] backdrop-blur-xl lg:hidden"
       >
         {NAV.slice(0, 4).map((item) => {
           const active = view === item.id
@@ -391,7 +407,7 @@ export function DigiVoiceApp() {
 
       <button
         aria-label="Open voice console"
-        className="no-print fixed right-4 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_18px_40px_-18px_rgba(18,52,38,0.9)] md:hidden"
+        className="no-print fixed right-4 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_18px_40px_-18px_rgba(18,52,38,0.9)] lg:hidden"
         onClick={() => setVoiceOpen(true)}
         type="button"
       >
@@ -399,7 +415,7 @@ export function DigiVoiceApp() {
       </button>
 
       {moreOpen ? (
-        <div className="no-print fixed inset-0 z-50 md:hidden">
+        <div className="no-print fixed inset-0 z-50 lg:hidden">
           <button
             aria-label="Close menu"
             className="absolute inset-0 bg-ink/25 backdrop-blur-[2px]"
@@ -409,7 +425,7 @@ export function DigiVoiceApp() {
           <div
             aria-label="All sections"
             aria-modal="true"
-            className="panel absolute inset-x-3 bottom-20 max-h-[60svh] overflow-y-auto p-3"
+            className="panel absolute inset-x-3 bottom-20 max-h-[60dvh] overscroll-contain overflow-y-auto p-3"
             role="dialog"
           >
             <div className="mb-2 flex items-center justify-between px-1">
@@ -459,7 +475,7 @@ export function DigiVoiceApp() {
           <div
             aria-label="Voice console"
             aria-modal="true"
-            className="panel absolute inset-x-2 top-14 bottom-2 overflow-y-auto p-4 sm:inset-x-auto sm:right-4 sm:w-[380px] lg:bottom-4 xl:hidden"
+            className="panel absolute inset-x-2 top-14 bottom-2 overscroll-contain overflow-y-auto p-4 sm:inset-x-auto sm:right-4 sm:w-[380px] lg:bottom-4"
             role="dialog"
           >
             <div className="mb-2 flex items-center justify-between">
@@ -492,7 +508,7 @@ export function DigiVoiceApp() {
             aria-describedby="confirm-description"
             aria-labelledby="confirm-title"
             aria-modal="true"
-            className="panel relative w-full max-w-md overflow-hidden p-5"
+            className="panel relative max-h-[90dvh] w-full max-w-md overflow-y-auto p-5"
             role="dialog"
           >
             <div className="flex items-start gap-3">
@@ -534,8 +550,8 @@ export function DigiVoiceApp() {
                 Not now
               </ActionButton>
               <ActionButton
-                onClick={() => {
-                  const outcome = confirmAction(true)
+                onClick={async () => {
+                  const outcome = await confirmAction(true)
                   if (outcome && !outcome.ok) {
                     notify(outcome.reply, "error")
                   }
@@ -543,10 +559,10 @@ export function DigiVoiceApp() {
                 tone={confirmation.destructive ? "danger" : "primary"}
               >
                 <Check className="size-4" />
-                {confirmation.action === "GENERATE_INVOICE"
+                {confirmation.action === "FINALIZE_ORDER" ? "Mark ready" : confirmation.action === "GENERATE_INVOICE"
                   ? "Generate invoice"
                   : confirmation.action === "SEND_INVOICE"
-                    ? "Send email"
+                    ? smtp ? "Send email" : "Download email draft"
                     : "Cancel order"}
               </ActionButton>
             </div>

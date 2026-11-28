@@ -272,6 +272,9 @@
 }
 
 @media print {
+  body:has(.print-sheet) > :not(.print-sheet) {
+    display: none !important;
+  }
   .no-print {
     display: none !important;
   }

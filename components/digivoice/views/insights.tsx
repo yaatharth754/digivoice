@@ -630,7 +630,7 @@ export default function InsightsView() {
           <p className="mt-3 rounded-xl border border-border/60 bg-card/60 px-2.5 py-2 text-[10px] text-muted-foreground">
             {state.invoices.length} invoices · {state.emailEvents.length} email events ·{" "}
             {state.products.length} catalogue items · {state.dailySales.length} days of
-            demo history.
+            ledger history.
           </p>
         </Panel>
       </div>

@@ -47,7 +47,7 @@ function parseAvatar(seed: string, fallbackName: string, fallbackVariant: number
 }
 
 export default function SettingsView() {
-  const { state, updateShop, resetDemo, notify, todayRevenue } = useDigiVoice()
+  const { state, shared, smtp, updateShop, resetDemo, notify, todayRevenue } = useDigiVoice()
   const { theme, setTheme } = useTheme()
   const shop = state.shop
 
@@ -57,6 +57,7 @@ export default function SettingsView() {
   const [email, setEmail] = React.useState(shop.email)
   const [address, setAddress] = React.useState(shop.address)
   const [gstin, setGstin] = React.useState(shop.gstin)
+  const [cartLimit, setCartLimit] = React.useState(String(shop.maxActiveCarts ?? 5))
   const [taxPercent, setTaxPercent] = React.useState(String(shop.taxPercent))
   const [taxLabel, setTaxLabel] = React.useState(shop.taxLabel)
   const [invoicePrefix, setInvoicePrefix] = React.useState(shop.invoicePrefix)
@@ -73,7 +74,7 @@ export default function SettingsView() {
   return (
     <div className="space-y-4">
       <SectionHeader
-        description="Identity, billing defaults and the local demo store. Changes save to this browser only."
+        description="Manage the shop details and billing defaults used for new invoices."
         eyebrow="Settings"
         title="Shop setup"
       />
@@ -81,7 +82,7 @@ export default function SettingsView() {
       <div className="grid gap-4 xl:grid-cols-[1.4fr_0.9fr]">
         <Panel className="p-4">
           <SectionHeader
-            action={<LabelChip>Saved locally</LabelChip>}
+            action={<LabelChip>{shared ? "Shared shop" : "Browser storage"}</LabelChip>}
             description="These details appear on invoices, emails and printed receipts."
             eyebrow="Identity"
             title="Shop details"
@@ -108,6 +109,7 @@ export default function SettingsView() {
               reportResult(
                 notify,
                 updateShop({
+                  maxActiveCarts: Number(cartLimit),
                   name: name.trim(),
                   ownerName: ownerName.trim() || shop.ownerName,
                   phone: phone.trim(),
@@ -221,6 +223,9 @@ export default function SettingsView() {
               </div>
             </div>
 
+            <label className="block text-xs">Maximum active carts
+              <input type="number" min={1} max={100} required className={inputClass} value={cartLimit} onChange={e => setCartLimit(e.target.value)} />
+            </label>
             <div className="flex flex-wrap items-center justify-between gap-2 border-border/60 border-t pt-3">
               <p className="text-[11px] text-muted-foreground">
                 Existing invoices keep their original shop details.
@@ -230,6 +235,7 @@ export default function SettingsView() {
                 Save shop details
               </ActionButton>
             </div>
+
           </form>
         </Panel>
 
@@ -340,7 +346,7 @@ export default function SettingsView() {
           </div>
         </Panel>
 
-        <Panel className="border-red-200/70 bg-red-50/35 p-4 dark:border-red-500/25 dark:bg-red-500/[0.06]">
+        {!shared && <Panel className="border-red-200/70 bg-red-50/35 p-4 dark:border-red-500/25 dark:bg-red-500/[0.06]">
           <SectionHeader
             description="Restores the seeded shop, carts, invoices and history."
             eyebrow="Danger zone"
@@ -365,7 +371,7 @@ export default function SettingsView() {
               Hold to reset demo
             </HoldButton>
           </div>
-        </Panel>
+        </Panel>}
       </div>
 
       <Panel className="bg-muted/25 p-4">
@@ -375,11 +381,9 @@ export default function SettingsView() {
               <Database className="size-5" />
             </span>
             <div>
-              <p className="font-medium text-sm">Local demo store</p>
+              <p className="font-medium text-sm">{shared ? "Shared shop storage" : "Local demo store"}</p>
               <p className="mt-0.5 max-w-xl text-muted-foreground text-xs leading-relaxed">
-                Shop settings, carts, invoices and email simulations live in this
-                browser&apos;s localStorage. Nothing is sent to Supabase, Gemini or
-                Resend; invoice email delivery is simulated after a short delay.
+                {shared ? "Shop records save to the owner’s database." : "Shop records save in this browser."} {smtp ? "Invoice emails use the configured SMTP mailbox." : "Download an email draft with the invoice PDF and send it from your mail app."}
               </p>
             </div>
           </div>

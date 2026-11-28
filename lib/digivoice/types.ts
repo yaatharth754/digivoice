@@ -34,11 +34,14 @@ export type EmailStatus =
   | "FAILED"
 
 export type Intent =
+  | "CREATE_PRODUCT"
   | "CREATE_ORDER"
   | "ADD_ITEM"
   | "UPDATE_ITEM"
   | "REMOVE_ITEM"
   | "SWITCH_ORDER"
+  | "MARK_PENDING"
+  | "RESUME_ORDER"
   | "HOLD_ORDER"
   | "SET_PRIORITY"
   | "GENERATE_INVOICE"
@@ -55,6 +58,7 @@ export type Intent =
 export type Language = "English" | "Hindi" | "Hinglish"
 
 export interface Shop {
+  maxActiveCarts?: number
   id: string
   name: string
   ownerName: string
@@ -132,6 +136,7 @@ export interface Order {
 }
 
 export interface Invoice {
+  shop?: Shop
   id: string
   number: string
   orderId: string
@@ -209,7 +214,7 @@ export interface AppState {
 
 export interface ConfirmationRequest {
   id: string
-  action: "GENERATE_INVOICE" | "SEND_INVOICE" | "CANCEL_ORDER"
+  action: "FINALIZE_ORDER" | "GENERATE_INVOICE" | "SEND_INVOICE" | "CANCEL_ORDER"
   title: string
   description: string
   destructive: boolean
@@ -247,6 +252,7 @@ export interface ParsedCommand {
   orderId?: string
   priority?: Priority
   email?: string
+  customRange?: [string, string]
   dateRange?: "today" | "yesterday" | "week" | "month" | "all"
   queryType?: "revenue" | "orders" | "top-products" | "pending" | "product" | "category"
   queryProduct?: string

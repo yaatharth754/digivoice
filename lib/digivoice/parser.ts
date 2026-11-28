@@ -218,13 +218,17 @@ export function findProduct(text: string, products: Product[]): ProductMatch {
         aliasMatches.push({ product, score: needle.trim().length })
       }
     }
+    const firstWord = normalize(product.name).trim().split(" ")[0]
+    if (firstWord.length >= 3 && padded.includes(" " + firstWord + " ")) {
+      nameMatches.push({ product, score: firstWord.length })
+    }
     const nameNeedle = normalize(product.name)
     if (nameNeedle.trim().length >= 2 && padded.includes(nameNeedle)) {
       nameMatches.push({ product, score: nameNeedle.trim().length })
     }
   }
 
-  const pool = aliasMatches.length > 0 ? aliasMatches : nameMatches
+  const pool = [...aliasMatches, ...nameMatches]
   if (pool.length > 0) {
     const best = Math.max(...pool.map((match) => match.score))
     const top = pool.filter((match) => match.score === best)
@@ -282,12 +286,12 @@ export function findProduct(text: string, products: Product[]): ProductMatch {
 }
 
 function extractUnknownProduct(text: string, products: Product[]) {
-  const cleaned = normalize(text)
+  const cleaned = normalize(text.replace(PRICE_WORDS, " ").replace(PRICE_AFTER, " ")).replace(/\b(?:rupees?|rupaye?|rs)\b/g, " ")
     .replace(EMAIL_RE, " ")
     .replace(PRICE_WORDS, " ")
     .replace(PRICE_AFTER, " ")
     .replace(
-      /(?:add|karo|kar do|dal|daal|lagao|chahiye|remove|delete|hatao|nikalo|update|change|set|make it|actually|new product|product|create|banao|bana|please|kindly|to|of|the|and|for)\b/g,
+      /\b(?:add|karo|kar do|dal|daal|lagao|chahiye|remove|delete|hatao|nikalo|update|change|set|make it|actually|new product|product|create|banao|bana|please|kindly|to|of|the|and|for)\b/g,
       " "
     )
     .replace(
@@ -310,12 +314,11 @@ function extractUnknownProduct(text: string, products: Product[]) {
 }
 
 function extractQuantity(text: string) {
-  const cleaned = text
+  const cleaned = text.replace(/\b(?:kar|de|bhej) do\b/gi, " ")
     .replace(EMAIL_RE, " ")
     .replace(PRICE_WORDS, " ")
     .replace(PRICE_AFTER, " ")
     .replace(/(\d+(?:\.\d+)?)\s*(?:%|percent|pratishat)/gi, " ")
-  const padded = normalize(cleaned)
   const unitAlternation = Object.keys(UNIT_WORDS)
     .sort((a, b) => b.length - a.length)
     .join("|")
@@ -450,8 +453,17 @@ export function parseCommand(
     activeOrderId: string
   }
 ): ParsedCommand {
-  const text = normalize(raw).trim()
   const language = detectLanguage(raw)
+  const words: Record<string, string> = {
+    "एक":"ek","दो":"do","तीन":"teen","चार":"chaar","पाँच":"paanch","पांच":"paanch","आधा":"aadha","डेढ़":"dedh",
+    "किलो":"kg","किलोग्राम":"kg","ग्राम":"g","लीटर":"litre","पैकेट":"packet","दर्जन":"dozen","पीस":"piece",
+    "आज":"aaj","कल":"kal","कितना":"kitna","कितने":"kitne","बेचा":"becha","बिक्री":"sales","हफ्ते":"hafte","महीने":"mahine",
+    "डालो":"add","जोड़ो":"add","जोड़ें":"add","करो":"karo","हटाओ":"remove","बदलो":"change","वापस":"undo","रद्द":"cancel",
+    "ऑर्डर":"order","नया":"naya","के":"ke","लिए":"liye","बिल":"bill","बनाओ":"banao","भेजो":"send","दिखाओ":"show","रुपये":"rupees"
+  }
+  raw = raw.replace(/[०-९]/g, digit => String(digit.charCodeAt(0) - 0x966))
+    .replace(/[\u0900-\u097F]+/g, token => words[token] ?? token)
+  const text = normalize(raw).trim()
   const entities: Record<string, string | number | boolean | undefined> = {}
   if (!text) {
     return {
@@ -519,12 +531,15 @@ export function parseCommand(
     suggestions,
   })
 
-  if (match.candidates.length > 1) {
+  if (/(?:^|\s)-\s*\d/.test(raw)) return clarify("Enter a positive quantity or price.")
+  if (/\b(?:mark|set|place)\b.*\bpending\b/.test(text)) return { ...base, intent: "MARK_PENDING", confidence: 0.95 }
+  if (/\bresume\b/.test(text)) return { ...base, intent: "RESUME_ORDER", confidence: 0.95 }
+  if (match.candidates.length > 1 && /\b(?:add|change|update|remove)\b/.test(text)) {
     return clarify(
       `I heard a few matches: ${match.candidates
         .map((product) => product.name)
         .join(" or ")}. Which one did you mean?`,
-      match.candidates.map((product) => `add 1 ${product.unit} ${product.name}`)
+      match.candidates.map((product) => `add ${quantityInfo.quantity ?? 1} ${quantityInfo.unit ?? product.unit} ${product.name}`)
     )
   }
 
@@ -565,6 +580,19 @@ export function parseCommand(
     return { ...base, intent: "CANCEL_ORDER", orderId: activeOrder?.id, confidence: 0.8 }
   }
 
+  if (/^(?:show|list) (?:the )?(?:products|catalogue|catalog|items)$/.test(text)) return { ...base, intent: "LIST_PRODUCTS", confidence: 0.95 }
+  const newProduct = /^(?:create|add|new|naya)\s+(?:catalogue\s+)?product\s+(.+?)\s+(?:at|for|@)\s*(?:₹|rs\.?\s*)?(\d+(?:\.\d{1,2})?)(?:\s*(?:rupees?|rs))?(?:\s*(?:per|\/)\s*([a-z]+))?$/i.exec(raw.trim())
+  if (newProduct) {
+    const unit = newProduct[3] ? UNIT_WORDS[newProduct[3].toLowerCase()] : undefined
+    if (!unit) return clarify("Include a price and unit, for example: new product quinoa at 120 per kg.")
+    return { ...base, intent: "CREATE_PRODUCT", productName: newProduct[1].trim(), unit, unitPricePaise: Math.round(Number(newProduct[2]) * 100), confidence: 0.95 }
+  }
+  const dates = raw.match(/\b\d{4}-\d{2}-\d{2}\b/g)
+  let customRange: [string, string] | undefined
+  if (dates?.length) {
+    if (dates.length > 2 || dates.some(d => { const t = new Date(d); return !Number.isFinite(+t) || t.toISOString().slice(0,10) !== d }) || dates[0] > (dates[1] ?? dates[0])) return clarify("Use a valid date range from YYYY-MM-DD to YYYY-MM-DD.")
+    customRange = [dates[0], dates[1] ?? dates[0]]
+  }
   const queryWords =
     /\b(?:how much|how many|kitna|kitne|sales?|revenue|becha|bech|top|best sell|pending|bache|dikhao|show|batao|report)\b/
   if (queryWords.test(text) && !has(/\b(?:add|remove|delete)\b/)) {
@@ -580,7 +608,7 @@ export function parseCommand(
         return {
           ...base,
           intent: "QUERY_SALES",
-          queryType: "category",
+          customRange, queryType: "category",
           queryCategory: category,
           dateRange: dateRange ?? "month",
           confidence: 0.9,
@@ -590,7 +618,7 @@ export function parseCommand(
     return {
       ...base,
       intent: "QUERY_SALES",
-      queryType,
+      customRange, queryType,
       queryProduct: queryType === "product" ? match.product?.name : undefined,
       dateRange: dateRange ?? (queryType === "pending" ? "all" : "today"),
       confidence: 0.9,
@@ -617,8 +645,8 @@ export function parseCommand(
     }
   }
 
-  if (has(/\b(?:switch|open|jao|le aao)\b/) && has(/\b(?:order|cart|customer)\b/)) {
-    const orderId = extractSwitchTarget(raw, context.orders)
+  if (has(/\b(?:switch|open|kholo|jao|le aao)\b/)) {
+    const orderId = extractSwitchTarget(raw, context.orders.filter(o => !["FINALIZED","CANCELLED"].includes(o.status)))
     if (!orderId) {
       return clarify(
         "Which customer's order should I open? Say, 'switch to Sunita'.",
@@ -664,12 +692,10 @@ export function parseCommand(
     priority &&
     (has(/\b(?:priority|mark|set|make|urgent|order)\b/) || text.split(" ").length <= 3)
   ) {
-    const target =
-      context.orders.find((order) =>
-        base.customerName
-          ? normalize(order.customerName).includes(normalize(base.customerName))
-          : false
-      ) ?? activeOrder
+    const name = text.replace(/\b(?:mark|set|make|order|priority|urgent|normal|low|high|as|to|the|this)\b/g, " ").replace(/\s+/g, " ").trim()
+    const targets = context.orders.filter(o => !["FINALIZED","CANCELLED"].includes(o.status) && normalize(o.customerName).includes(normalize(name)))
+    const target = name ? targets.length === 1 ? targets[0] : undefined : activeOrder
+    if (!target) return clarify("Which active customer should have that priority?")
     return {
       ...base,
       intent: "SET_PRIORITY",
@@ -787,11 +813,13 @@ export function parseCommand(
 export function describeIntent(intent: Intent) {
   return {
     CREATE_ORDER: "Create order",
+    CREATE_PRODUCT: "Create product",
     ADD_ITEM: "Add item",
     UPDATE_ITEM: "Update item",
     REMOVE_ITEM: "Remove item",
     SWITCH_ORDER: "Switch order",
     HOLD_ORDER: "Hold order",
+    MARK_PENDING: "Mark pending", RESUME_ORDER: "Resume order",
     SET_PRIORITY: "Set priority",
     GENERATE_INVOICE: "Generate invoice",
     SEND_INVOICE: "Send invoice",

@@ -1,12 +1,15 @@
 "use client"
 
 import * as React from "react"
+import { matchDeliveryReport } from "./delivery"
+import { downloadEmailDraft, downloadFile, invoicePdf } from "./invoice-file"
 
 import {
   buildInvoiceNumber,
+  dailyLedger, billedLine, dayKey,
   categoryBreakdown,
   clockTime,
-  computeBill,
+
   formatINR,
   formatQty,
   isSale,
@@ -27,10 +30,10 @@ import type {
   CommandOutcome,
   ConfirmationRequest,
   EmailEvent,
-  EmailStatus,
+
   Intent,
   Invoice,
-  Language,
+
   Order,
   OrderItem,
   ParsedCommand,
@@ -71,13 +74,13 @@ export interface QueryAnswer {
 }
 
 const STORAGE_KEY = "digivoice.state.v1"
-const MAX_ACTIVE_CARTS = 5
+
 
 let counter = 0
 export function uid(prefix = "id") {
   counter += 1
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`
+    return `${prefix}-${crypto.randomUUID()}`
   }
   return `${prefix}-${Date.now().toString(36)}-${counter.toString(36)}`
 }
@@ -107,29 +110,18 @@ function nextOrderCode(orders: Order[]) {
   return `ORD-${max + 1}`
 }
 
-function snapshot(order: Order, label: string): Order {
+function snapshot(previous: Order, order: Order, label: string): Order {
   return {
     ...order,
     history: [
       ...order.history,
       {
         label,
-        items: order.items.map((item) => ({ ...item })),
+        items: previous.items.map((item) => ({ ...item })),
         at: Date.now(),
       },
     ].slice(-10),
   }
-}
-
-function statusRank(status: Order["status"]) {
-  return {
-    READY: 0,
-    PENDING: 1,
-    ON_HOLD: 2,
-    DRAFT: 3,
-    FINALIZED: 4,
-    CANCELLED: 5,
-  }[status]
 }
 
 function periodLabel(period: ParsedCommand["dateRange"]) {
@@ -140,10 +132,6 @@ function periodLabel(period: ParsedCommand["dateRange"]) {
     month: "This month",
     all: "All time",
   }[period ?? "today"]
-}
-
-function invoiceGreeting(order: Order, number: string, shopName: string) {
-  return `Namaste ${order.customerName}, thank you for shopping at ${shopName}. Your invoice ${number} is attached.`
 }
 
 interface InternalInvoiceResult {
@@ -176,6 +164,7 @@ function createInvoiceFor(state: AppState, orderId: string): InternalInvoiceResu
   const now = new Date().toISOString()
   const invoice: Invoice = {
     id: uid("inv"),
+    shop: { ...state.shop },
     number: buildInvoiceNumber(state.shop.invoicePrefix, state.invoices),
     orderId: order.id,
     customerName: order.customerName,
@@ -212,88 +201,14 @@ function createInvoiceFor(state: AppState, orderId: string): InternalInvoiceResu
   }
 }
 
-interface InternalEmailResult {
-  state: AppState
-  event?: EmailEvent
-  error?: string
-  duplicate?: boolean
-}
-
-function sendInvoiceFor(
-  state: AppState,
-  invoiceId: string,
-  recipientInput?: string
-): InternalEmailResult {
-  const invoice = state.invoices.find((entry) => entry.id === invoiceId)
-  if (!invoice) {
-    return { state, error: "Generate the invoice first before sending it." }
-  }
-  const order = state.orders.find((entry) => entry.id === invoice.orderId)
-  const recipient = (
-    recipientInput ||
-    invoice.customerEmail ||
-    order?.customerEmail ||
-    ""
-  )
-    .trim()
-    .toLowerCase()
-
-  if (!recipient || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recipient)) {
-    return {
-      state,
-      error:
-        "This customer has no email address. Add one to the order before sending.",
-    }
-  }
-
-  const existing = state.emailEvents.find(
-    (event) =>
-      event.invoiceId === invoice.id &&
-      event.recipient.toLowerCase() === recipient &&
-      ["PENDING", "SENT", "DELIVERED"].includes(event.status)
-  )
-  if (existing) {
-    return { state, event: existing, duplicate: true }
-  }
-
-  const now = new Date().toISOString()
-  const event: EmailEvent = {
-    id: uid("em"),
-    invoiceId: invoice.id,
-    recipient,
-    subject: `Invoice ${invoice.number} from ${state.shop.name}`,
-    status: "SENT",
-    providerId: `demo_${uid("resend")}`,
-    at: now,
-  }
-
-  return {
-    state: {
-      ...state,
-      emailEvents: [event, ...state.emailEvents],
-      invoices: state.invoices.map((entry) =>
-        entry.id === invoice.id
-          ? { ...entry, emailStatus: "SENT", customerEmail: recipient }
-          : entry
-      ),
-      orders: order
-        ? state.orders.map((entry) =>
-            entry.id === order.id
-              ? { ...entry, customerEmail: recipient }
-              : entry
-          )
-        : state.orders,
-    },
-    event,
-  }
-}
-
 function selectFallbackOrder(state: AppState) {
   const nextActive = sortActiveOrders(state.orders)[0]
   return nextActive?.id ?? state.activeOrderId
 }
 
 interface DigiVoiceContextValue {
+  shared: boolean
+  smtp: boolean
   state: AppState
   hydrated: boolean
   view: AppView
@@ -314,8 +229,8 @@ interface DigiVoiceContextValue {
     orderId?: string,
     email?: string
   ) => ConfirmationRequest | null
-  confirmAction: (approved: boolean) => CommandOutcome | null
-  runCommand: (raw: string) => CommandOutcome
+  confirmAction: (approved: boolean) => Promise<CommandOutcome | null>
+  runCommand: (raw: string, original?: string) => CommandOutcome
   answerQuestion: (question: string) => QueryAnswer
   switchOrder: (orderId: string) => ActionResult
   createOrder: (customerName?: string, email?: string) => ActionResult<Order>
@@ -335,10 +250,11 @@ interface DigiVoiceContextValue {
   setPriority: (orderId: string, priority: Priority) => ActionResult
   cancelOrder: (orderId: string) => ActionResult
   generateInvoice: (orderId: string) => ActionResult<Invoice>
+  importDeliveryReport: (invoiceId: string, report: string) => ActionResult
   sendInvoiceEmail: (
     invoiceId: string,
     recipient?: string
-  ) => ActionResult<EmailEvent>
+  ) => Promise<ActionResult<EmailEvent>>
   updateOrderCustomer: (
     orderId: string,
     patch: { customerName?: string; customerEmail?: string; customerPhone?: string; notes?: string }
@@ -364,7 +280,7 @@ interface DigiVoiceContextValue {
 
 const DigiVoiceContext = React.createContext<DigiVoiceContextValue | null>(null)
 
-export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
+export function DigiVoiceProvider({ children, shared = false, smtp = false }: { children: React.ReactNode; shared?: boolean; smtp?: boolean }) {
   const [state, setState] = React.useState<AppState>(() => createSeedState())
   const stateRef = React.useRef(state)
   const [hydrated, setHydrated] = React.useState(false)
@@ -384,34 +300,106 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
 
   const dismissNotice = React.useCallback(() => setNotice(null), [])
 
+  const localSnapshot = React.useRef<string | null>(null)
+  const revision = React.useRef(0)
+  const saved = React.useRef<AppState | null>(null)
+  const saving = React.useRef(false)
+  const [storageError, setStorageError] = React.useState("")
+  const [retry, setRetry] = React.useState(0)
   React.useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(STORAGE_KEY)
-      if (stored) {
-        const parsed = JSON.parse(stored) as { state?: AppState } | AppState
-        const candidate =
-          parsed && typeof parsed === "object" && "state" in parsed
-            ? parsed.state
-            : (parsed as AppState)
-        if (candidate?.products?.length && candidate?.orders?.length) {
-          stateRef.current = candidate
-          setState(candidate)
+    let cancelled = false
+    async function load() {
+      try {
+        if (shared) {
+          const response = await fetch("/api/workspace", { cache: "no-store" })
+          if (!response.ok) throw new Error("Shared storage could not be opened. Check the database connection.")
+          const data = await response.json()
+          const blank = createSeedState()
+          const next = data.snapshot ?? { ...blank, orders: [], invoices: [], tasks: [], voiceLogs: [],
+            dailySales: [], emailEvents: [], activeOrderId: "", shop: { ...blank.shop, name: "My shop", ownerName: "Owner", address: "", email: "", phone: "", gstin: "", upiId: "" } }
+          if (cancelled) return
+          revision.current = data.revision
+          saved.current = next
+          commit(next)
+        } else {
+          const stored = localStorage.getItem(STORAGE_KEY)
+          localSnapshot.current = stored
+          if (stored) {
+            const parsed = JSON.parse(stored)
+            const candidate = parsed.state ?? parsed
+            if (!candidate.shop || !Array.isArray(candidate.orders) || !Array.isArray(candidate.products)) throw new Error("The saved workspace is unreadable.")
+            commit(candidate)
+          }
         }
+        if (!cancelled) setHydrated(true)
+      } catch (error) {
+        if (!cancelled) setStorageError(error instanceof Error ? error.message : "Could not load shop records.")
       }
-    } catch {
-      // A corrupt local snapshot should never stop the counter from opening.
     }
-    setHydrated(true)
-  }, [])
+    void load()
+    return () => { cancelled = true }
+  }, [shared, commit])
 
   React.useEffect(() => {
-    if (!hydrated) return
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ state }))
-    } catch {
-      // Storage can be full or disabled; the in-memory session still works.
+    if (!hydrated || storageError || saving.current || saved.current === state) return
+    if (!shared) {
+      try {
+        if (localStorage.getItem(STORAGE_KEY) !== localSnapshot.current) throw new Error("Another device or tab saved first. Export your unsaved changes, then reload.")
+        const snapshot = JSON.stringify({ state })
+        localStorage.setItem(STORAGE_KEY, snapshot)
+        localSnapshot.current = snapshot
+        saved.current = state
+      } catch (error) {
+        const message = error instanceof Error && error.message.startsWith("Another device") ? error.message : "Browser storage is full or unavailable. Export your unsaved records before leaving."
+        queueMicrotask(() => setStorageError(message))
+      }
+      return
     }
-  }, [state, hydrated])
+    async function save() {
+      saving.current = true
+      try {
+        while (saved.current !== stateRef.current) {
+          const snapshot = stateRef.current
+          const response = await fetch("/api/workspace", { method: "PUT", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ revision: revision.current, snapshot }) })
+          if (response.status === 409) throw new Error("Another device saved first. Export your unsaved changes, then reload the latest records.")
+          if (!response.ok) throw new Error("Could not save to the database. Check the connection and retry.")
+          revision.current = (await response.json()).revision
+          saved.current = snapshot
+        }
+      } catch (error) { setStorageError(error instanceof Error ? error.message : "Could not save records.") }
+      finally { saving.current = false }
+    }
+    void save()
+  }, [state, hydrated, shared, retry, storageError])
+
+  React.useEffect(() => {
+    if (!shared || !hydrated || storageError) return
+    let cancelled = false
+    const refresh = async () => {
+      if (document.hidden || saving.current || saved.current !== stateRef.current) return
+      try {
+        const response = await fetch("/api/workspace", { cache: "no-store" })
+        if (!response.ok) return
+        const data = await response.json()
+        if (cancelled || saving.current || saved.current !== stateRef.current || data.revision <= revision.current) return
+        revision.current = data.revision
+        saved.current = data.snapshot
+        commit(data.snapshot)
+      } catch { /* The next save or refresh retries the connection. */ }
+    }
+    window.addEventListener("focus", refresh)
+    const timer = window.setInterval(refresh, 30000)
+    return () => { cancelled = true; window.removeEventListener("focus", refresh); window.clearInterval(timer) }
+  }, [shared, hydrated, storageError, commit])
+
+  React.useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (hydrated && saved.current !== stateRef.current) event.preventDefault()
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [hydrated])
 
   React.useEffect(() => {
     if (!notice) return
@@ -452,10 +440,10 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
   const createOrder = React.useCallback(
     (customerName?: string, email?: string): ActionResult<Order> => {
       const current = stateRef.current
-      if (sortActiveOrders(current.orders).length >= MAX_ACTIVE_CARTS) {
+      if (sortActiveOrders(current.orders).length >= (current.shop.maxActiveCarts ?? 5)) {
         return {
           ok: false,
-          message: `You already have ${MAX_ACTIVE_CARTS} active carts. Finalize or cancel one before opening another.`,
+          message: `You already have ${current.shop.maxActiveCarts ?? 5} active carts. Finalize or cancel one before opening another.`,
         }
       }
       const now = new Date().toISOString()
@@ -510,7 +498,9 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, message: "Quantity must be greater than zero." }
       }
 
+      if (!product.active) return { ok: false, message: "This product is inactive." }
       const itemUnit = unit ?? product.unit
+      if (UNIT_META[itemUnit].family !== UNIT_META[product.unit].family) return { ok: false, message: "Choose a compatible measurement unit." }
       const price = unitPricePaise ?? product.pricePaise
       const existing = order.items.find(
         (item) => item.productId === product.id && item.unit === itemUnit
@@ -547,7 +537,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       }
 
       const nextOrder = recalculateOrder(
-        snapshot({ ...order, items, updatedAt: new Date().toISOString() }, "Add item"),
+        snapshot(order, { ...order, items, updatedAt: new Date().toISOString() }, "Add item"),
         current.shop.taxPercent
       )
       commit({
@@ -593,7 +583,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
                 : entry
             )
       const nextOrder = recalculateOrder(
-        snapshot(
+        snapshot(order,
           { ...order, items, updatedAt: new Date().toISOString() },
           quantity <= 0 ? "Remove item" : "Change quantity"
         ),
@@ -623,7 +613,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
         entry.id === itemId ? { ...entry, discountPercent: value } : entry
       )
       const nextOrder = recalculateOrder(
-        snapshot(
+        snapshot(order,
           { ...order, items, updatedAt: new Date().toISOString() },
           "Change discount"
         ),
@@ -651,7 +641,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       const item = order.items.find((entry) => entry.id === itemId)
       if (!item) return { ok: false, message: "Item not found." }
       const nextOrder = recalculateOrder(
-        snapshot(
+        snapshot(order,
           {
             ...order,
             items: order.items.filter((entry) => entry.id !== itemId),
@@ -677,6 +667,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       const current = stateRef.current
       const order = current.orders.find((entry) => entry.id === orderId)
       if (!order) return { ok: false, message: "Order not found." }
+      if (!isEditable(order)) return { ok: false, message: "This cart is locked." }
       const last = order.history.at(-1)
       if (!last) return { ok: false, message: "There is nothing to undo in this cart." }
       const restored = recalculateOrder(
@@ -732,7 +723,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       const current = stateRef.current
       const order = current.orders.find((entry) => entry.id === orderId)
       if (!order) return { ok: false, message: "Order not found." }
-      if (order.status === "FINALIZED") {
+      if (!isActiveCart(order)) {
         return { ok: false, message: "This order is already finalized." }
       }
       if (order.items.length === 0) {
@@ -822,37 +813,52 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
     [commit]
   )
 
-  const sendInvoiceEmail = React.useCallback(
-    (invoiceId: string, recipient?: string): ActionResult<EmailEvent> => {
-      const result = sendInvoiceFor(stateRef.current, invoiceId, recipient)
-      if (result.error || !result.event) {
-        return { ok: false, message: result.error ?? "Could not send the invoice." }
+  const importDeliveryReport = React.useCallback((invoiceId: string, report: string): ActionResult => {
+    const current = stateRef.current
+    const match = matchDeliveryReport(report, invoiceId, current.emailEvents)
+    if (!match) return { ok: false, message: "This file has no matching SMTP delivery report for this invoice and recipient." }
+    if (current.emailEvents.some(e => e.providerId === match.sent.providerId && e.status === match.status)) return { ok: true, message: "Receipt already recorded." }
+    const event = { ...match.sent, id: uid("em"), at: new Date().toISOString(), status: match.status, error: match.error }
+    commit({ ...current, emailEvents: [event, ...current.emailEvents], invoices: current.invoices.map(i => i.id === invoiceId ? { ...i, emailStatus: event.status } : i) })
+    return { ok: true, message: "Recorded " + event.status.toLowerCase() + " for " + event.recipient + "." }
+  }, [commit])
+
+  const sending = React.useRef(new Set<string>())
+  const sendInvoiceEmail = React.useCallback(async (invoiceId: string, recipientInput?: string): Promise<ActionResult<EmailEvent>> => {
+    const current = stateRef.current
+    const invoice = current.invoices.find(entry => entry.id === invoiceId)
+    const recipient = (recipientInput ?? invoice?.customerEmail ?? "").trim().toLowerCase()
+    if (!invoice || !/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(recipient)) return { ok: false, message: "Enter a valid customer email address." }
+    const key = invoiceId + ":" + recipient
+    if (sending.current.has(key)) return { ok: false, message: "This invoice is being prepared." }
+    if (smtp && current.emailEvents.some(e => e.invoiceId === invoiceId && e.recipient.toLowerCase() === recipient && ["PENDING","SENT","DELIVERED"].includes(e.status))) {
+      return { ok: false, message: "A send has already been recorded for this recipient." }
+    }
+    sending.current.add(key)
+    const event: EmailEvent = { id: uid("em"), invoiceId, recipient, subject: "Invoice " + invoice.number, status: "FAILED", at: new Date().toISOString() }
+    try {
+      const pdf = await invoicePdf(invoice, current.shop)
+      const attachment = pdf.output("datauristring").split(",")[1]
+      if (!smtp) {
+        downloadEmailDraft(invoice.number, recipient, attachment)
+        return { ok: true, message: "Email draft downloaded. Open it in your mail app to send the attached PDF." }
       }
-      commit(result.state)
-      const invoice = result.state.invoices.find((entry) => entry.id === invoiceId)
-      const message = result.duplicate
-        ? `This invoice was already emailed to ${result.event.recipient}.`
-        : `Invoice ${invoice?.number ?? ""} sent to ${result.event.recipient}.`
-      if (!result.duplicate) {
-        const eventId = result.event.id
-        const invoiceRef = invoiceId
-        window.setTimeout(() => {
-          const latest = stateRef.current
-          commit({
-            ...latest,
-            emailEvents: latest.emailEvents.map((event) =>
-              event.id === eventId ? { ...event, status: "DELIVERED" } : event
-            ),
-            invoices: latest.invoices.map((entry) =>
-              entry.id === invoiceRef ? { ...entry, emailStatus: "DELIVERED" } : entry
-            ),
-          })
-        }, 2400)
-      }
-      return { ok: true, message, data: result.event }
-    },
-    [commit]
-  )
+      event.status = "PENDING"
+      const response = await fetch("/api/invoice-email", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ invoiceId, number: invoice.number, recipient, attachment }) })
+      const result = await response.json()
+      if (!response.ok) { event.status = result.pending ? "PENDING" : "FAILED"; throw new Error(result.error || "SMTP send failed.") }
+      event.providerId = result.providerId
+      event.status = "SENT"
+    } catch (error) { event.error = error instanceof Error ? error.message : "Could not prepare the invoice." }
+    finally { sending.current.delete(key) }
+    if (smtp) {
+      const latest = stateRef.current
+      commit({ ...latest, emailEvents: [event, ...latest.emailEvents],
+        invoices: latest.invoices.map(entry => entry.id === invoiceId ? { ...entry, emailStatus: event.status } : entry) })
+    }
+    return { ok: !event.error, message: event.error ?? "SMTP accepted the invoice for " + recipient + ".", data: event }
+  }, [commit, smtp])
 
   const updateOrderCustomer = React.useCallback(
     (
@@ -883,19 +889,8 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
     [commit]
   )
 
-  const pushVoiceLog = React.useCallback(
-    (log: VoiceCommandLog) => {
-      const latest = stateRef.current
-      commit({
-        ...latest,
-        voiceLogs: [log, ...latest.voiceLogs].slice(0, 60),
-      })
-    },
-    [commit]
-  )
-
   const runCommand = React.useCallback(
-    (raw: string): CommandOutcome => {
+    (raw: string, original?: string): CommandOutcome => {
       const current = stateRef.current
       const parsed = parseCommand(raw, {
         products: current.products,
@@ -948,11 +943,24 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       }
 
       switch (parsed.intent) {
+        case "CREATE_PRODUCT": {
+          const name = parsed.productName?.trim()
+          if (!name || !parsed.unit || parsed.unitPricePaise === undefined) { setOutcome({ ok: false, reply: "Specify product name, price and unit." }); break }
+          if (next.products.some(p => [p.name, ...p.aliases].some(alias => alias.toLowerCase() === name.toLowerCase()))) {
+            setOutcome({ ok: false, reply: "This product already exists in the catalogue." }); break
+          }
+          const product: Product = { id: uid("p"), name, aliases: [], category: "Uncategorised", unit: parsed.unit,
+            pricePaise: parsed.unitPricePaise, stock: 0, stockUnit: parsed.unit, hsn: "", active: true,
+            createdVia: "voice", pendingVerification: true }
+          next = { ...next, products: [product, ...next.products] }
+          setOutcome({ ok: true, reply: name + " added to the catalogue for verification." })
+          break
+        }
         case "CREATE_ORDER": {
-          if (sortActiveOrders(next.orders).length >= MAX_ACTIVE_CARTS) {
+          if (sortActiveOrders(next.orders).length >= (next.shop.maxActiveCarts ?? 5)) {
             setOutcome({
               ok: false,
-              reply: `You already have ${MAX_ACTIVE_CARTS} active carts. Finalize or cancel one first.`,
+              reply: `You already have ${next.shop.maxActiveCarts ?? 5} active carts. Finalize or cancel one first.`,
             })
             break
           }
@@ -1066,6 +1074,10 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
           }
 
           const unit = parsed.unit ?? product.unit
+          if (!Number.isFinite(quantity) || quantity <= 0 || UNIT_META[unit].family !== UNIT_META[product.unit].family) {
+            setOutcome({ ok: false, reply: "Enter a positive quantity in a compatible unit." })
+            break
+          }
           const price = parsed.unitPricePaise ?? product.pricePaise
           const existing = order.items.find(
             (item) => item.productId === product.id && item.unit === unit
@@ -1096,7 +1108,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
             lineTotalPaise: lineTotalPaise(quantity, unit, price, product.unit),
           }
           const updated = recalculateOrder(
-            snapshot(
+            snapshot(order,
               {
                 ...order,
                 items: [...order.items, item],
@@ -1149,6 +1161,10 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
           }
           const quantity = parsed.quantity ?? item.quantity
           const unit = parsed.unit ?? item.unit
+          if (!Number.isFinite(quantity) || quantity <= 0 || UNIT_META[unit].family !== UNIT_META[item.productUnit].family) {
+            setOutcome({ ok: false, reply: "Enter a positive quantity in a compatible unit." })
+            break
+          }
           const price = parsed.unitPricePaise ?? item.unitPricePaise
           if (
             quantity === item.quantity &&
@@ -1167,7 +1183,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
             break
           }
           const updated = recalculateOrder(
-            snapshot(
+            snapshot(order,
               {
                 ...order,
                 items: order.items.map((entry) =>
@@ -1218,7 +1234,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
             break
           }
           const updated = recalculateOrder(
-            snapshot(
+            snapshot(order,
               {
                 ...order,
                 items: order.items.filter((entry) => entry.id !== item.id),
@@ -1237,9 +1253,18 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
           break
         }
 
+        case "MARK_PENDING":
+        case "RESUME_ORDER": {
+          const order = orderById(parsed.orderId)
+          if (!order || !isActiveCart(order)) { setOutcome({ ok: false, reply: "Choose an active cart." }); break }
+          const status = parsed.intent === "MARK_PENDING" ? "PENDING" : "DRAFT"
+          replaceOrder({ ...order, status, updatedAt: now })
+          setOutcome({ ok: true, reply: `${order.customerName}'s cart is now ${status.toLowerCase()}.`, orderId: order.id })
+          break
+        }
         case "HOLD_ORDER": {
           const order = orderById(parsed.orderId)
-          if (!order) {
+          if (!order || !isActiveCart(order)) {
             setOutcome({ ok: false, reply: "There is no cart to hold." })
             break
           }
@@ -1263,7 +1288,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
 
         case "SET_PRIORITY": {
           const order = orderById(parsed.orderId)
-          if (!order) {
+          if (!order || !isActiveCart(order)) {
             setOutcome({ ok: false, reply: "Which order should I reprioritise?" })
             break
           }
@@ -1287,7 +1312,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
 
         case "MARK_READY": {
           const order = orderById(parsed.orderId)
-          if (!order) {
+          if (!order || !isActiveCart(order)) {
             setOutcome({ ok: false, reply: "There is no cart to mark ready." })
             break
           }
@@ -1310,7 +1335,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
 
         case "FINALIZE_ORDER": {
           const order = orderById(parsed.orderId)
-          if (!order) {
+          if (!order || !isActiveCart(order)) {
             setOutcome({ ok: false, reply: "There is no active cart to finalize." })
             break
           }
@@ -1330,17 +1355,11 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
             setOutcome({ ok: false, reply: "Cannot finalize an order with no items." })
             break
           }
-          replaceOrder({
-            ...order,
-            status: "READY",
-            updatedAt: new Date().toISOString(),
-          })
-          setOutcome({
-            ok: true,
-            reply: `${order.customerName}'s order is ready. Say “generate invoice” to create the bill.`,
-            orderId: order.id,
-            entities: { ...parsed.entities, total: order.totalPaise / 100 },
-          })
+          const confirmation: ConfirmationRequest = {
+            id: uid("confirm"), orderId: order.id, action: "FINALIZE_ORDER", title: "Mark this order ready?",
+            description: `${order.customerName} · ${formatINR(order.totalPaise)}. Review the cart before billing.`, destructive: false,
+          }
+          setOutcome({ ok: false, reply: "Confirm to mark this cart ready for billing.", confirmation, orderId: order.id })
           break
         }
 
@@ -1427,10 +1446,10 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
               event.recipient.toLowerCase() === email.toLowerCase() &&
               ["PENDING", "SENT", "DELIVERED"].includes(event.status)
           )
-          if (duplicate) {
+          if (duplicate && smtp) {
             setOutcome({
               ok: true,
-              reply: `Invoice ${invoice.number} was already emailed to ${duplicate.recipient}.`,
+              reply: `Email to ${duplicate.recipient}: ${duplicate.status.toLowerCase()}.`,
               orderId: order.id,
               invoiceId: invoice.id,
             })
@@ -1439,7 +1458,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
           const confirmation: ConfirmationRequest = {
             id: uid("confirm"),
             action: "SEND_INVOICE",
-            title: `Send ${invoice.number} to ${email}?`,
+            title: smtp ? `Send ${invoice.number} to ${email}?` : `Download a draft for ${email}?`,
             description: `The email includes the invoice summary, shop details and grand total ${formatINR(invoice.totalPaise)}.`,
             destructive: false,
             orderId: order.id,
@@ -1487,7 +1506,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
         }
 
         case "UNDO_ACTION": {
-          const order = orderById(parsed.orderId)
+          const order = editableOrder(parsed.orderId)
           if (!order) {
             setOutcome({ ok: false, reply: "There is no cart to undo." })
             break
@@ -1561,7 +1580,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
 
       const log: VoiceCommandLog = {
         id: uid("vc"),
-        raw,
+        raw: original ?? raw,
         edited: raw,
         language: parsed.language,
         intent: outcome.intent,
@@ -1576,7 +1595,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
 
       next = {
         ...next,
-        voiceLogs: [log, ...next.voiceLogs].slice(0, 60),
+        voiceLogs: [log, ...next.voiceLogs],
       }
 
       commit(next)
@@ -1584,22 +1603,18 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       notify(outcome.reply, outcome.ok ? "success" : outcome.confirmation ? "info" : "error")
       return outcome
     },
-    [commit, notify]
+    [commit, notify, smtp]
   )
 
   const confirmAction = React.useCallback(
-    (approved: boolean): CommandOutcome | null => {
+    async (approved: boolean): Promise<CommandOutcome | null> => {
       const pending = confirmation
       if (!pending) return null
+      setConfirmation(null)
       const now = new Date().toISOString()
       let outcome: CommandOutcome = {
         ok: false,
-        intent:
-          pending.action === "GENERATE_INVOICE"
-            ? "GENERATE_INVOICE"
-            : pending.action === "SEND_INVOICE"
-              ? "SEND_INVOICE"
-              : "CANCEL_ORDER",
+        intent: pending.action,
         reply: "",
         entities: {},
         confidence: 1,
@@ -1614,6 +1629,9 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
           ok: false,
           reply: "Action cancelled. Nothing was changed.",
         }
+      } else if (pending.action === "FINALIZE_ORDER" && pending.orderId) {
+        const result = markReady(pending.orderId)
+        outcome = { ...outcome, ok: result.ok, reply: result.message }
       } else if (pending.action === "GENERATE_INVOICE" && pending.orderId) {
         const result = createInvoiceFor(stateRef.current, pending.orderId)
         if (result.error || !result.invoice) {
@@ -1628,40 +1646,8 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } else if (pending.action === "SEND_INVOICE" && pending.invoiceId) {
-        const result = sendInvoiceFor(
-          stateRef.current,
-          pending.invoiceId,
-          pending.email
-        )
-        if (result.error || !result.event) {
-          outcome = { ...outcome, ok: false, reply: result.error ?? "Could not send invoice." }
-        } else {
-          commit(result.state)
-          outcome = {
-            ...outcome,
-            ok: true,
-            reply: result.duplicate
-              ? `Invoice already sent to ${result.event.recipient}.`
-              : `Invoice emailed to ${result.event.recipient}.`,
-            invoiceId: pending.invoiceId,
-          }
-          if (!result.duplicate) {
-            const eventId = result.event.id
-            const invoiceId = pending.invoiceId
-            window.setTimeout(() => {
-              const latest = stateRef.current
-              commit({
-                ...latest,
-                emailEvents: latest.emailEvents.map((event) =>
-                  event.id === eventId ? { ...event, status: "DELIVERED" } : event
-                ),
-                invoices: latest.invoices.map((entry) =>
-                  entry.id === invoiceId ? { ...entry, emailStatus: "DELIVERED" } : entry
-                ),
-              })
-            }, 2400)
-          }
-        }
+        const result = await sendInvoiceEmail(pending.invoiceId, pending.email)
+        outcome = { ...outcome, ok: result.ok, reply: result.message, invoiceId: pending.invoiceId }
       } else if (pending.action === "CANCEL_ORDER" && pending.orderId) {
         const current = stateRef.current
         const order = current.orders.find((entry) => entry.id === pending.orderId)
@@ -1714,14 +1700,14 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
 
       commit({
         ...stateRef.current,
-        voiceLogs: [log, ...stateRef.current.voiceLogs].slice(0, 60),
+        voiceLogs: [log, ...stateRef.current.voiceLogs],
       })
       setLastOutcome(outcome)
       setConfirmation(null)
       notify(outcome.reply, outcome.ok ? "success" : "info")
       return outcome
     },
-    [commit, confirmation, notify]
+    [commit, confirmation, notify, markReady, sendInvoiceEmail]
   )
 
   const requestConfirmation = React.useCallback(
@@ -1773,8 +1759,8 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
         confirmation = {
           id: uid("confirm"),
           action,
-          title: `Send ${invoice.number} to ${recipient}?`,
-          description: `The customer receives the invoice summary and a copy for their records.`,
+          title: smtp ? `Send ${invoice.number} to ${recipient}?` : `Download a draft for ${recipient}?`,
+          description: smtp ? "Your mailbox will send the attached invoice PDF." : "Open the draft in your email app and send it when ready.",
           destructive: false,
           orderId: order.id,
           invoiceId: invoice.id,
@@ -1797,7 +1783,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       setConfirmation(confirmation)
       return confirmation
     },
-    [notify]
+    [notify, smtp]
   )
 
   const answerQuestion = React.useCallback(
@@ -1808,6 +1794,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
         orders: current.orders,
         activeOrderId: current.activeOrderId,
       })
+      if (parsed.intent !== "QUERY_SALES") return { answer: parsed.message ?? "Ask about sales, top products or pending orders.", sources: [], period: "" }
       return buildQueryAnswer(parsed, current)
     },
     []
@@ -1861,6 +1848,10 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       commit({
         ...stateRef.current,
         shop: { ...stateRef.current.shop, ...patch },
+        invoices: stateRef.current.invoices.map(i => i.shop ? i : { ...i, shop: { ...stateRef.current.shop } }),
+        orders: stateRef.current.orders.map(order => isActiveCart(order) && patch.taxPercent !== undefined
+          ? recalculateOrder({ ...order, items: order.items.map(item => ({ ...item, taxPercent: patch.taxPercent! })) }, patch.taxPercent)
+          : order),
       })
       return { ok: true, message: "Shop settings saved." }
     },
@@ -1941,17 +1932,19 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
   )
 
   const resetDemo = React.useCallback(() => {
+    if (shared) return
     const seeded = createSeedState()
     commit(seeded)
     setConfirmation(null)
     setLastOutcome(null)
     setView("dashboard")
     notify("Demo shop reset with fresh orders and invoices.", "success")
-  }, [commit, notify])
+  }, [commit, notify, shared])
 
+  const dailySales = React.useMemo(() => dailyLedger(state.orders, state.products), [state.orders, state.products])
   const value = React.useMemo<DigiVoiceContextValue>(
     () => ({
-      state,
+      shared, smtp, state: { ...state, dailySales },
       hydrated,
       view,
       setView,
@@ -1982,7 +1975,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       setPriority,
       cancelOrder,
       generateInvoice,
-      sendInvoiceEmail,
+      importDeliveryReport, sendInvoiceEmail,
       updateOrderCustomer,
       addTask,
       toggleTask,
@@ -1994,7 +1987,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       resetDemo,
     }),
     [
-      state,
+      shared, smtp, state, dailySales,
       hydrated,
       view,
       confirmation,
@@ -2023,7 +2016,7 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
       setPriority,
       cancelOrder,
       generateInvoice,
-      sendInvoiceEmail,
+      importDeliveryReport, sendInvoiceEmail,
       updateOrderCustomer,
       addTask,
       toggleTask,
@@ -2036,6 +2029,11 @@ export function DigiVoiceProvider({ children }: { children: React.ReactNode }) {
     ]
   )
 
+  if (storageError) return <main role="alert" className="panel mx-auto my-12 max-w-md space-y-4 p-6">
+    <h1 className="font-display text-xl">Shop storage</h1><p>{storageError}</p>
+    {hydrated && <button className="underline" onClick={() => downloadFile(new Blob([JSON.stringify(stateRef.current)], { type: "application/json" }), "digivoice-unsaved.json")}>Export unsaved records</button>}
+    <button className="mx-3 underline" onClick={() => { if (!hydrated || storageError.startsWith("Another device")) location.reload(); else { setStorageError(""); setRetry(n => n + 1) } }}>Retry</button>
+  </main>
   return <DigiVoiceContext.Provider value={value}>{children}</DigiVoiceContext.Provider>
 }
 
@@ -2046,8 +2044,13 @@ export function useDigiVoice() {
 }
 
 function buildQueryAnswer(parsed: ParsedCommand, state: AppState): QueryAnswer {
-  const period = parsed.dateRange ?? "today"
-  const label = periodLabel(period)
+  const range = parsed.customRange
+  if (range) state = { ...state, orders: state.orders.filter(order => {
+    const day = dayKey(order.finalizedAt ?? order.createdAt)
+    return day >= range[0] && day <= range[1]
+  }) }
+  const period = range ? "all" : parsed.dateRange ?? "today"
+  const label = range ? range.join(" to ") : periodLabel(period)
   const sales = salesInPeriod(state.orders, period)
   const revenue = revenueInPeriod(state.orders, period)
   const pending = pendingOrders(state.orders)
@@ -2137,8 +2140,8 @@ function buildQueryAnswer(parsed: ParsedCommand, state: AppState): QueryAnswer {
     for (const order of sales) {
       for (const item of order.items) {
         if (item.productId === product.id) {
-          quantity += item.quantity
-          amount += item.lineTotalPaise
+          quantity += item.quantity * UNIT_META[item.unit].factor / UNIT_META[product.unit].factor
+          amount += billedLine(item)
         }
       }
     }

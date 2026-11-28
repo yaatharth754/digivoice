@@ -32,7 +32,6 @@ import SpendingRing, {
 import { StatusIsland, type IslandTask } from "@/components/kokonutui/status-island"
 import {
   EmptyBlock,
-  MiniSparkline,
   Panel,
   PriorityPill,
   SectionHeader,
@@ -41,6 +40,7 @@ import {
 } from "@/components/digivoice/ui"
 import { ActionButton, MiniBar } from "@/components/digivoice/view-kit"
 import {
+  billedLine,
   categoryBreakdown,
   clockTime,
   formatINR,
@@ -111,7 +111,7 @@ export default function DashboardView() {
       for (const item of order.items) {
         const category =
           (item.productId && productCategory.get(item.productId)) || "Other"
-        totals.set(category, (totals.get(category) ?? 0) + item.lineTotalPaise / 100)
+        totals.set(category, (totals.get(category) ?? 0) + billedLine(item) / 100)
       }
     }
     return totals

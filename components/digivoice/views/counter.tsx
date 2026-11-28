@@ -3,7 +3,6 @@
 import * as React from "react"
 import {
   ArrowRight,
-  BadgeIndianRupee,
   Check,
   CircleAlert,
   Clock,
@@ -122,7 +121,7 @@ export default function CounterView() {
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <ActionButton
-              disabled={activeCarts.length >= 5}
+              disabled={activeCarts.length >= (state.shop.maxActiveCarts ?? 5)}
               onClick={() => {
                 const result = createOrder(newName.trim() || undefined)
                 if (result.ok) setNewName("")
@@ -140,7 +139,7 @@ export default function CounterView() {
             </ActionButton>
           </div>
         }
-        description="Maximum five active carts. Editable only while draft or on hold."
+        description={`Up to ${state.shop.maxActiveCarts ?? 5} active carts. Edit items while draft or on hold.`}
         eyebrow="Counter"
         title="Billing counter"
       />
@@ -207,7 +206,7 @@ export default function CounterView() {
           <button
             aria-label="Open cart"
             className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
-            disabled={activeCarts.length >= 5}
+            disabled={activeCarts.length >= (state.shop.maxActiveCarts ?? 5)}
             onClick={() => {
               const result = createOrder(newName.trim() || undefined)
               if (result.ok) setNewName("")
@@ -568,7 +567,7 @@ export default function CounterView() {
               eyebrow="Customer"
               title="Who is this for?"
             />
-            <CustomerEditor order={activeOrder} />
+            <CustomerEditor key={activeOrder.id} order={activeOrder} />
           </Panel>
 
           <Panel className="p-4">
@@ -596,7 +595,7 @@ export default function CounterView() {
               <li className="flex items-start gap-2">
                 <CircleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-600" />
                 <span>
-                  {activeCarts.length} of 5 active carts used. Finalize or cancel to free
+                  {activeCarts.length} of {state.shop.maxActiveCarts ?? 5} active carts used. Finalize or cancel to free
                   a slot.
                 </span>
               </li>
@@ -628,13 +627,6 @@ function CustomerEditor({ order }: { order: Order }) {
   const [email, setEmail] = React.useState(order.customerEmail ?? "")
   const [phone, setPhone] = React.useState(order.customerPhone ?? "")
   const [notes, setNotes] = React.useState(order.notes ?? "")
-
-  React.useEffect(() => {
-    setName(order.customerName)
-    setEmail(order.customerEmail ?? "")
-    setPhone(order.customerPhone ?? "")
-    setNotes(order.notes ?? "")
-  }, [order.id])
 
   const locked = order.status === "FINALIZED" || order.status === "CANCELLED"
 

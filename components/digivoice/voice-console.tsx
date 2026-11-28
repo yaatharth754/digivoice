@@ -12,7 +12,15 @@ import {
   Wand2,
 } from "lucide-react"
 
-import AI_Voice from "@/components/kokonutui/ai-voice"
+interface Recognition {
+  lang: string
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
+  onerror: ((event: { error: string }) => void) | null
+  onend: (() => void) | null
+  start(): void
+  stop(): void
+  abort(): void
+}
 import ParticleButton from "@/components/kokonutui/particle-button"
 import { LabelChip } from "@/components/digivoice/ui"
 import { describeIntent, detectLanguage, parseCommand } from "@/lib/digivoice/parser"
@@ -49,10 +57,13 @@ export function VoiceConsole({ className }: { className?: string }) {
     clearConfirmation,
     notify,
   } = useDigiVoice()
-  const [transcript, setTranscript] = React.useState(SAMPLE_COMMANDS[0])
+  const [transcript, setTranscript] = React.useState("")
   const [listening, setListening] = React.useState(false)
-  const [sampleIndex, setSampleIndex] = React.useState(1)
-  const [busy, setBusy] = React.useState(false)
+  const recognitionRef = React.useRef<Recognition | null>(null)
+  const original = React.useRef("")
+  const [locale, setLocale] = React.useState("en-IN")
+  const transcriptId = React.useId()
+  const busy = listening
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const language = transcript.trim() ? detectLanguage(transcript) : "English"
@@ -74,19 +85,49 @@ export function VoiceConsole({ className }: { className?: string }) {
         inputRef.current?.focus()
         return
       }
-      setBusy(true)
-      window.setTimeout(() => {
-        runCommand(raw)
-        setBusy(false)
-      }, 420)
+      if (listening) return
+      runCommand(raw, value ? raw : original.current || raw)
+      original.current = ""
+
     },
-    [notify, runCommand, transcript]
+    [notify, runCommand, transcript, listening]
   )
 
-  const handleDictationStop = () => {
-    const next = SAMPLE_COMMANDS[sampleIndex % SAMPLE_COMMANDS.length]
-    setTranscript(next)
-    setSampleIndex((index) => index + 1)
+  React.useEffect(() => () => {
+    const session = recognitionRef.current
+    if (session) {
+      session.onend = session.onerror = session.onresult = null
+      session.abort()
+    }
+  }, [])
+
+  const toggleMicrophone = () => {
+    if (recognitionRef.current) { recognitionRef.current.stop(); return }
+    const browser = window as Window & {
+      SpeechRecognition?: new () => Recognition
+      webkitSpeechRecognition?: new () => Recognition
+    }
+    const Engine = browser.SpeechRecognition ?? browser.webkitSpeechRecognition
+    if (!Engine) {
+      notify("Type here or use keyboard dictation. This browser has no speech recognizer.", "info")
+      inputRef.current?.focus()
+      return
+    }
+    const session = new Engine()
+    session.lang = locale
+    session.onresult = (event) => {
+      const words = Array.from(event.results, result => result[0].transcript).join(" ").trim()
+      original.current = words
+      setTranscript(words)
+      inputRef.current?.focus()
+    }
+    session.onerror = ({ error }) => notify(`Microphone: ${error}. You can type or dictate into the text field.`, "error")
+    session.onend = () => { setListening(false); recognitionRef.current = null }
+    try {
+      session.start()
+      recognitionRef.current = session
+      setListening(true)
+    } catch { notify("Could not start the microphone. Check browser permissions.", "error") }
   }
 
   const outcome = lastOutcome
@@ -94,7 +135,7 @@ export function VoiceConsole({ className }: { className?: string }) {
   const recent = state.voiceLogs.slice(0, 4)
 
   return (
-    <div className={cn("flex h-full min-h-0 flex-col gap-3.5", className)}>
+    <div className={cn("flex flex-col gap-3.5", className)}>
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -119,20 +160,23 @@ export function VoiceConsole({ className }: { className?: string }) {
       </div>
 
       <div className="rounded-[24px] border border-border/70 bg-card/75 p-3 shadow-[0_1px_0_rgba(255,255,255,0.7)_inset]">
-        <AI_Voice
-          onDiscard={() => setTranscript("")}
-          onListeningChange={setListening}
-          onSend={() => submit()}
-          onStop={handleDictationStop}
-        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button type="button" aria-pressed={listening} onClick={toggleMicrophone}
+            className="flex min-h-11 items-center gap-2 rounded-full bg-primary px-4 text-sm text-primary-foreground">
+            <Mic className="size-4" />{listening ? "Stop listening" : "Start microphone"}
+          </button>
+          <select aria-label="Dictation language" value={locale} disabled={listening} onChange={e => setLocale(e.target.value)} className="rounded-md bg-card p-2 text-xs">
+            <option value="en-IN">English (India)</option><option value="hi-IN">Hindi / Hinglish</option>
+          </select>
+        </div>
 
         <div className="relative mt-1">
-          <label className="sr-only" htmlFor="voice-transcript">
+          <label className="sr-only" htmlFor={transcriptId}>
             Editable transcript
           </label>
           <input
             className="h-11 w-full rounded-xl border border-border bg-background/80 pr-11 pl-3 text-sm outline-none transition focus:border-ring focus:ring-2 focus:ring-ring/20"
-            id="voice-transcript"
+            id={transcriptId}
             onChange={(event) => setTranscript(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.nativeEvent.isComposing) {
@@ -164,12 +208,12 @@ export function VoiceConsole({ className }: { className?: string }) {
             {listening ? (
               <>
                 <span className="size-1.5 animate-pulse rounded-full bg-red-500" />
-                Listening to simulated dictation
+                Listening…
               </>
             ) : (
               <>
                 <Mic className="size-3" />
-                Tap the mic, then send
+                Review the transcript, then run
               </>
             )}
           </span>
@@ -327,6 +371,7 @@ export function VoiceConsole({ className }: { className?: string }) {
               className="rounded-full border border-border/80 bg-card/70 px-2.5 py-1 text-[11px] text-muted-foreground transition hover:border-ring hover:text-foreground"
               key={sample}
               onClick={() => {
+                original.current = ""
                 setTranscript(sample)
                 inputRef.current?.focus()
               }}
@@ -338,7 +383,7 @@ export function VoiceConsole({ className }: { className?: string }) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden">
+      <div className="min-w-0">
         <div className="mb-1.5 flex items-center justify-between">
           <span className="font-semibold text-[10px] text-muted-foreground uppercase tracking-[0.16em]">
             Recent commands
@@ -347,7 +392,7 @@ export function VoiceConsole({ className }: { className?: string }) {
             {state.voiceLogs.length} logged
           </span>
         </div>
-        <ol className="thin-scrollbar max-h-44 space-y-1.5 overflow-y-auto pr-1 xl:max-h-none">
+        <ol className="space-y-1.5">
           {recent.map((log) => (
             <li
               className="rounded-xl border border-border/60 bg-card/55 px-2.5 py-2"

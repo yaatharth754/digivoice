@@ -3,7 +3,6 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
 import {
-  Check,
   CheckCheck,
   Clock3,
   FileText,
@@ -17,7 +16,7 @@ import {
   XCircle,
 } from "lucide-react"
 
-import AISend, { type DraftEmail } from "@/components/kokonutui/ai-send"
+import { invoicePdf } from "@/lib/digivoice/invoice-file"
 import ReceiptPrinter from "@/components/kokonutui/receipt-printer"
 import {
   EmptyBlock,
@@ -44,8 +43,6 @@ import type {
   EmailEvent,
   EmailStatus,
   Invoice,
-  Order,
-  Shop,
 } from "@/lib/digivoice/types"
 import { cn } from "@/lib/utils"
 
@@ -75,24 +72,10 @@ const emailLabel: Record<EmailStatus, string> = {
 }
 
 export default function InvoicesView() {
-  const { state, requestConfirmation, setView } = useDigiVoice()
+  const { state, smtp, notify, requestConfirmation, setView } = useDigiVoice()
   const [query, setQuery] = React.useState("")
   const [filter, setFilter] = React.useState<InvoiceFilter>("all")
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
-  const [mounted, setMounted] = React.useState(false)
-  const invoiceCount = React.useRef(state.invoices.length)
-
-  React.useEffect(() => {
-    setMounted(true)
-  }, [])
-
-  React.useEffect(() => {
-    if (state.invoices.length > invoiceCount.current && state.invoices[0]) {
-      setSelectedId(state.invoices[0].id)
-    }
-    invoiceCount.current = state.invoices.length
-  }, [state.invoices])
-
   const readyOrders = state.orders.filter(
     (order) => order.status === "READY" && !order.invoiceId
   )
@@ -140,9 +123,12 @@ export default function InvoicesView() {
               Counter
             </ActionButton>
             {selected ? (
-              <ActionButton onClick={() => window.print()} size="sm">
+              <ActionButton onClick={async () => {
+                try { (await invoicePdf(selected, state.shop)).save(selected.number + ".pdf") }
+                catch { notify("Could not create the PDF. Use Print this invoice to save a copy.", "error") }
+              }} size="sm">
                 <Printer className="size-3.5" />
-                Print invoice
+                Download PDF
               </ActionButton>
             ) : null}
           </div>
@@ -174,7 +160,7 @@ export default function InvoicesView() {
           value={String(unsentCount)}
         />
         <InvoiceStat
-          hint="Resend is safely deduplicated"
+          hint="Confirmed delivery receipts"
           icon={<MailCheck className="size-4" />}
           label="Delivered"
           tone="saffron"
@@ -374,7 +360,7 @@ export default function InvoicesView() {
                       selected.createdAt
                     )}`}
                     items={receiptItems(selected)}
-                    merchant={state.shop.name}
+                    merchant={selected.shop?.name ?? state.shop.name}
                     onPrint={() => window.print()}
                     order={selected.number}
                     tax={receiptTaxRate(selected)}
@@ -392,12 +378,12 @@ export default function InvoicesView() {
 
               <Panel className="p-4">
                 <SectionHeader
-                  description="Review the draft, then Send. Resending the same invoice to the same address is blocked."
+                  description={smtp ? "Confirm the recipient to send the attached PDF through your mailbox." : "Open the downloaded draft in your mail app to send the attached PDF."}
                   eyebrow="Email"
                   title="Send to the customer"
                 />
                 <div className="mt-3">
-                  <InvoiceMailer invoice={selected} />
+                  <InvoiceMailer key={selected.id} invoice={selected} />
                 </div>
                 <EmailTimeline invoiceId={selected.id} />
               </Panel>
@@ -406,7 +392,7 @@ export default function InvoicesView() {
         </div>
       </div>
 
-      {mounted && selected
+      {selected
         ? createPortal(<InvoicePrintSheet invoice={selected} />, document.body)
         : null}
     </div>
@@ -507,16 +493,16 @@ function InvoiceDetail({
             <p className="text-[9px] text-muted-foreground uppercase tracking-[0.14em]">
               GSTIN
             </p>
-            <p className="truncate font-medium text-xs tabular">{state.shop.gstin}</p>
+            <p className="truncate font-medium text-xs tabular">{(invoice.shop ?? state.shop).gstin}</p>
             <p className="truncate text-[10px] text-muted-foreground">
-              {state.shop.taxLabel}
+              {(invoice.shop ?? state.shop).taxLabel}
             </p>
           </div>
           <div className="rounded-xl border border-border/60 bg-card/70 px-2.5 py-2">
             <p className="text-[9px] text-muted-foreground uppercase tracking-[0.14em]">
               Payment
             </p>
-            <p className="truncate font-medium text-xs">{state.shop.upiId}</p>
+            <p className="truncate font-medium text-xs">{(invoice.shop ?? state.shop).upiId}</p>
             <p className="truncate text-[10px] text-muted-foreground">UPI / cash</p>
           </div>
         </div>
@@ -616,100 +602,22 @@ function InvoiceDetail({
 }
 
 function InvoiceMailer({ invoice }: { invoice: Invoice }) {
-  const { state, sendInvoiceEmail, notify } = useDigiVoice()
-  const order = state.orders.find((entry) => entry.id === invoice.orderId)
-  const knownEmail = invoice.customerEmail || order?.customerEmail || ""
-  const [recipient, setRecipient] = React.useState(knownEmail)
-  const [draftEmail, setDraftEmail] = React.useState("")
-
-  React.useEffect(() => {
-    setRecipient(knownEmail)
-  }, [invoice.id, knownEmail])
-
-  const draft: DraftEmail = {
-    from: state.shop.email,
-    toName: invoice.customerName,
-    toEmail: draftEmail || recipient || "Add an email address",
-    subject: `Invoice ${invoice.number} from ${state.shop.name}`,
-    body: invoiceBody(invoice, state.shop, order),
-  }
-
-  if (!recipient && !draftEmail) {
-    return (
-      <form
-        className="rounded-2xl border border-border/70 bg-muted/30 p-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          const email = draftEmail.trim()
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-            notify("Enter a valid email address.", "error")
-            return
-          }
-          setRecipient(email)
-        }}
-      >
-        <p className="font-medium text-xs">No email on file</p>
-        <p className="mt-0.5 text-[11px] text-muted-foreground">
-          Add an address to prepare the invoice email. It is saved when the mail is
-          sent.
-        </p>
-        <div className="mt-2 flex gap-1.5">
-          <input
-            aria-label="Customer email address"
-            className={cn(inputClass, "flex-1")}
-            onChange={(event) => setDraftEmail(event.target.value)}
-            placeholder="customer@example.com"
-            type="email"
-            value={draftEmail}
-          />
-          <ActionButton size="md" type="submit">
-            <Check className="size-4" />
-          </ActionButton>
-        </div>
-      </form>
-    )
-  }
-
-  return (
-    <div className="space-y-2">
-      {recipient ? (
-        <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-border/60 bg-muted/30 px-2.5 py-2">
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Mail className="size-3" />
-            Sending to <span className="font-medium text-foreground">{recipient}</span>
-          </span>
-          <button
-            className="text-[10px] font-semibold text-primary underline-offset-2 hover:underline"
-            onClick={() => {
-              setRecipient("")
-              setDraftEmail("")
-            }}
-            type="button"
-          >
-            Change
-          </button>
-        </div>
-      ) : null}
-      <AISend
-        draft={draft}
-        onSend={async (finalDraft) => {
-          const target = finalDraft.toEmail.trim()
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target)) {
-            throw new Error("Add a valid customer email before sending.")
-          }
-          const result = sendInvoiceEmail(invoice.id, target)
-          if (!result.ok) throw new Error(result.message)
-          notify(result.message, "success")
-        }}
-        prompt={`Email ${invoice.number} to ${invoice.customerName}`}
-        undoSeconds={5}
-      />
-    </div>
-  )
+  const { smtp, requestConfirmation } = useDigiVoice()
+  const [recipient, setRecipient] = React.useState(invoice.customerEmail ?? "")
+  return <form className="space-y-2" onSubmit={event => {
+    event.preventDefault()
+    requestConfirmation("SEND_INVOICE", invoice.orderId, recipient.trim())
+  }}>
+    <label className="block text-xs">Customer email
+      <input className={inputClass} value={recipient} type="email" required
+        onChange={event => setRecipient(event.target.value)} placeholder="customer@example.com" />
+    </label>
+    <ActionButton type="submit" size="sm"><Mail className="size-4" />{smtp ? "Review email" : "Prepare email draft"}</ActionButton>
+  </form>
 }
 
 function EmailTimeline({ invoiceId }: { invoiceId: string }) {
-  const { state } = useDigiVoice()
+  const { state, smtp, importDeliveryReport, notify } = useDigiVoice()
   const events = state.emailEvents
     .filter((event) => event.invoiceId === invoiceId)
     .slice()
@@ -723,6 +631,18 @@ function EmailTimeline({ invoiceId }: { invoiceId: string }) {
         </p>
         <LabelChip>{events.length} events</LabelChip>
       </div>
+      {smtp && events.some(e => e.status === "SENT") && <label className="mt-3 block text-xs">Import mailbox delivery receipt (.eml)
+        <input type="file" accept=".eml,message/rfc822" className="mt-1 block w-full" onChange={async e => {
+          const file = e.target.files?.[0]
+          e.target.value = ""
+          if (!file) return
+          if (file.size > 5000000) { notify("Choose a receipt under 5 MB.", "error"); return }
+          try {
+            const result = importDeliveryReport(invoiceId, await file.text())
+            notify(result.message, result.ok ? "success" : "error")
+          } catch { notify("The receipt could not be read.", "error") }
+        }} />
+      </label>}
       {events.length === 0 ? (
         <p className="mt-2 rounded-xl bg-muted/35 px-2.5 py-2 text-[11px] text-muted-foreground">
           No email has been sent for this invoice yet. The draft is safe to review
@@ -796,39 +716,10 @@ function receiptTaxRate(invoice: Invoice) {
   return invoice.taxPaise / taxable
 }
 
-function invoiceBody(invoice: Invoice, shop: Shop, order?: Order) {
-  const lines = invoice.items
-    .map(
-      (item) =>
-        `• ${item.name} — ${formatQty(item.quantity)} ${UNIT_META[item.unit].short}`
-    )
-    .join("\n")
-  return [
-    `Namaste ${invoice.customerName},`,
-    "",
-    `Thank you for shopping at ${shop.name}. Your invoice ${invoice.number} is attached.`,
-    "",
-    lines,
-    "",
-    `Subtotal: ${formatINR(invoice.subtotalPaise)}`,
-    `Discount: ${formatINR(invoice.discountPaise)}`,
-    `${invoice.taxLabel}: ${formatINR(invoice.taxPaise)}`,
-    `Grand total: ${formatINR(invoice.totalPaise)}`,
-    "",
-    `Pay by UPI to ${shop.upiId}.`,
-    `${shop.address}`,
-    `${shop.phone} · ${shop.email}`,
-    order ? `Order ${order.code}` : "",
-    "",
-    "Dhanyavaad,",
-    shop.name,
-  ].join("\n")
-}
-
 function InvoicePrintSheet({ invoice }: { invoice: Invoice }) {
   const { state } = useDigiVoice()
   const order = state.orders.find((entry) => entry.id === invoice.orderId)
-  const shop = state.shop
+  const shop = invoice.shop ?? state.shop
 
   return (
     <div className="print-only print-sheet mx-auto max-w-[210mm] bg-white p-8 text-black text-sm">

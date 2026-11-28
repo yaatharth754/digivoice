@@ -33,12 +33,9 @@ export function lineTotalPaise(
 ) {
   const itemMeta = UNIT_META[unit]
   const productMeta = UNIT_META[productUnit]
-  const ratio =
-    itemMeta.family === productMeta.family
-      ? itemMeta.factor / productMeta.factor
-      : 1
-  const quantityMilli = Math.round(quantity * ratio * 1000)
-  return roundPaise((quantityMilli * Math.max(0, unitPricePaise)) / 1000)
+  if (itemMeta.family !== productMeta.family) return 0
+  const baseUnits = Math.round(quantity * itemMeta.factor)
+  return roundPaise((baseUnits * Math.max(0, unitPricePaise)) / productMeta.factor)
 }
 
 export function lineDiscountPaise(linePaise: number, discountPercent: number) {
@@ -75,7 +72,7 @@ export function computeBill(items: OrderItem[], taxPercent: number): BillTotals 
     const itemDiscount = lineDiscountPaise(line, item.discountPercent)
     subtotal += line
     discount += itemDiscount
-    tax += lineTaxPaise(line, item.discountPercent, item.taxPercent || taxPercent)
+    tax += lineTaxPaise(line, item.discountPercent, item.taxPercent ?? taxPercent)
   }
   return {
     subtotalPaise: subtotal,
@@ -281,13 +278,13 @@ export function topProducts(orders: Order[], period: Period, limit = 5): TopProd
         {
           name: item.name,
           quantity: 0,
-          unit: item.unit,
+          unit: item.productUnit,
           revenuePaise: 0,
           orders: 0,
           orderIds: new Set<string>(),
         }
-      current.quantity += item.quantity
-      current.revenuePaise += item.lineTotalPaise
+      current.quantity += item.quantity * UNIT_META[item.unit].factor / UNIT_META[current.unit].factor
+      current.revenuePaise += billedLine(item)
       current.orderIds.add(order.id)
       map.set(key, current)
     }
@@ -315,12 +312,40 @@ export function categoryBreakdown(
     for (const item of order.items) {
       const category =
         (item.productId && productById.get(item.productId)?.category) || "Other"
-      map.set(category, (map.get(category) ?? 0) + item.lineTotalPaise / 100)
+      map.set(category, (map.get(category) ?? 0) + billedLine(item) / 100)
     }
   }
   return [...map.entries()]
     .map(([name, amount]) => ({ name, amount }))
     .sort((a, b) => b.amount - a.amount)
+}
+
+export function billedLine(item: OrderItem) {
+  return item.lineTotalPaise - lineDiscountPaise(item.lineTotalPaise, item.discountPercent)
+    + lineTaxPaise(item.lineTotalPaise, item.discountPercent, item.taxPercent)
+}
+
+export function dailyLedger(orders: Order[], products: Product[]): DailySalesPoint[] {
+  const days = new Map<string, DailySalesPoint>()
+  for (let offset = 29; offset >= 0; offset--) {
+    const date = startOfToday()
+    date.setDate(date.getDate() - offset)
+    const key = dayKey(date)
+    days.set(key, { date: key, groceryPaise: 0, householdPaise: 0, dairyPaise: 0, totalPaise: 0, orders: 0 })
+  }
+  const categories = new Map(products.map(product => [product.id, product.category]))
+  for (const order of orders.filter(isSale)) {
+    const point = days.get(dayKey(order.finalizedAt!))
+    if (!point) continue
+    point.orders++
+    point.totalPaise += order.totalPaise
+    for (const item of order.items) {
+      const category = categories.get(item.productId ?? "")
+      const field = category === "Dairy" ? "dairyPaise" : category === "Household" ? "householdPaise" : "groceryPaise"
+      point[field] += billedLine(item)
+    }
+  }
+  return [...days.values()]
 }
 
 export function dailyRevenueSeries(dailySales: DailySalesPoint[], days = 7) {
