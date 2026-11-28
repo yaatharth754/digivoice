@@ -274,7 +274,7 @@ export default function InvoicesView() {
                     className={cn(
                       "w-full rounded-2xl border p-2.5 text-left transition",
                       active
-                        ? "border-primary/35 bg-primary/[0.07] shadow-[0_12px_28px_-24px_rgba(20,48,35,0.8)]"
+                        ? "border-primary/35 bg-primary/[0.07] shadow-[0_12px_28px_-24px_rgba(0,0,80,0.8)]"
                         : "border-border/60 bg-card/55 hover:border-ring/30 hover:bg-card"
                     )}
                     key={invoice.id}
@@ -413,7 +413,7 @@ function InvoiceStat({
   tone?: "default" | "success" | "warning" | "saffron"
 }) {
   const tones = {
-    default: "bg-primary/10 text-primary",
+    default: "bg-primary/10 text-primary-text",
     success: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
     warning: "bg-amber-500/10 text-amber-600 dark:text-amber-300",
     saffron: "bg-saffron/20 text-[color:var(--clay)]",

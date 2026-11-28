@@ -53,7 +53,7 @@ const TOOLS: SearchTool[] = [
     label: "Sales ledger",
     hint: "Revenue, bill counts and averages",
     icon: BadgeIndianRupee,
-    color: "#1c7a55",
+    color: "#1e3a8a",
     activity: "Reading finalized orders",
     placeholder: "How much did we sell today?",
   },
@@ -62,7 +62,7 @@ const TOOLS: SearchTool[] = [
     label: "Product mix",
     hint: "Best sellers by revenue",
     icon: Package,
-    color: "#c07b1d",
+    color: "#9f1239",
     activity: "Ranking products",
     placeholder: "What are the top products this week?",
   },
@@ -175,7 +175,7 @@ export default function InsightsView() {
     onSource({
       domain: "orders",
       title: "Finalized order ledger",
-      color: "#1c7a55",
+      color: "#1e3a8a",
     })
     onSource({
       domain: "invoices",
@@ -185,7 +185,7 @@ export default function InsightsView() {
     onSource({
       domain: "catalogue",
       title: "Catalogue and stock",
-      color: "#c07b1d",
+      color: "#9f1239",
     })
     return answerQuestion(query)
   }
@@ -425,7 +425,7 @@ export default function InsightsView() {
             <ol className="mt-3 space-y-2">
               {top.map((product, index) => (
                 <li className="flex items-center gap-2.5" key={product.name}>
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-[10px] text-primary tabular">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-[10px] text-primary-text tabular">
                     {index + 1}
                   </span>
                   <span className="min-w-0 flex-1">

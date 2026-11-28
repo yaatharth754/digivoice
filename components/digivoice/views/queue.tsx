@@ -240,7 +240,7 @@ function QueueStat({
   tone?: "default" | "danger" | "success" | "warning"
 }) {
   const tones = {
-    default: "bg-primary/10 text-primary",
+    default: "bg-primary/10 text-primary-text",
     danger: "bg-red-500/10 text-red-600 dark:text-red-300",
     success: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",
     warning: "bg-amber-500/10 text-amber-600 dark:text-amber-300",

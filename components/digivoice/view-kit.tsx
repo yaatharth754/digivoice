@@ -17,7 +17,7 @@ export function ActionButton({
 }) {
   const tones = {
     primary:
-      "border-transparent bg-primary text-primary-foreground shadow-[0_12px_24px_-16px_rgba(22,55,40,0.9)] hover:bg-primary/90",
+      "border-transparent bg-primary text-primary-foreground shadow-[0_12px_24px_-16px_rgba(0,0,80,0.9)] hover:bg-primary/90",
     secondary:
       "border-border bg-card text-foreground hover:border-ring/40 hover:bg-muted",
     ghost:
@@ -25,7 +25,7 @@ export function ActionButton({
     danger:
       "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90",
     saffron:
-      "border-transparent bg-saffron text-[color:var(--ink)] shadow-[0_12px_24px_-16px_rgba(173,116,37,0.8)] hover:bg-saffron/90",
+      "border-transparent bg-saffron text-white shadow-[0_12px_24px_-16px_rgba(159,18,57,0.45)] hover:bg-saffron/90",
   }
   const sizes = {
     sm: "h-8 gap-1.5 rounded-full px-3 text-xs",

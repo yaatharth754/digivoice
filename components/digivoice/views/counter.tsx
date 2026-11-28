@@ -151,7 +151,7 @@ export default function CounterView() {
             className={cn(
               "flex min-w-[170px] shrink-0 flex-col items-start gap-1 rounded-2xl border px-3 py-2 text-left transition",
               order.id === activeOrder.id
-                ? "border-primary/40 bg-primary text-primary-foreground shadow-[0_14px_30px_-22px_rgba(18,52,38,0.9)]"
+                ? "border-primary/40 bg-primary text-primary-foreground shadow-[0_14px_30px_-22px_rgba(0,0,80,0.9)]"
                 : "border-border/70 bg-card/60 hover:border-ring/40 hover:bg-card"
             )}
             key={order.id}

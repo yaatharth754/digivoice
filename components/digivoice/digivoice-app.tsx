@@ -171,7 +171,7 @@ export function DigiVoiceApp() {
                   className={cn(
                     "group flex h-10 items-center gap-2.5 rounded-xl px-3 text-left font-medium text-sm transition",
                     active
-                      ? "bg-primary text-primary-foreground shadow-[0_12px_22px_-18px_rgba(20,48,35,0.9)]"
+                      ? "bg-primary text-primary-foreground shadow-[0_12px_22px_-18px_rgba(0,0,80,0.9)]"
                       : "text-muted-foreground hover:bg-card/80 hover:text-foreground"
                   )}
                   key={item.id}
@@ -225,7 +225,7 @@ export function DigiVoiceApp() {
               </div>
             </dl>
             <button
-              className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-full bg-primary/10 font-semibold text-primary text-xs transition hover:bg-primary/15"
+              className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-full bg-primary/10 font-semibold text-primary-text text-xs transition hover:bg-primary/15"
               onClick={() => setVoiceOpen(true)}
               type="button"
             >
@@ -321,7 +321,7 @@ export function DigiVoiceApp() {
                 </span>
               </div>
               <span className="text-[11px] text-muted-foreground">
-                Press ⌘K to search, D to switch theme
+                Press ctrl + k to Search and D to switch theme
               </span>
             </div>
           </header>
@@ -371,7 +371,7 @@ export function DigiVoiceApp() {
 
       <nav
         aria-label="Mobile navigation"
-        className="no-print fixed inset-x-3 bottom-3 z-40 flex h-14 items-center justify-around rounded-full border border-border/70 bg-card/90 px-1.5 shadow-[0_22px_60px_-30px_rgba(20,44,32,0.7)] backdrop-blur-xl lg:hidden"
+        className="no-print fixed inset-x-3 bottom-3 z-40 flex h-14 items-center justify-around rounded-full border border-border/70 bg-card/90 px-1.5 shadow-[0_22px_60px_-30px_rgba(0,0,80,0.7)] backdrop-blur-xl lg:hidden"
       >
         {NAV.slice(0, 4).map((item) => {
           const active = view === item.id
@@ -407,7 +407,7 @@ export function DigiVoiceApp() {
 
       <button
         aria-label="Open voice console"
-        className="no-print fixed right-4 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_18px_40px_-18px_rgba(18,52,38,0.9)] lg:hidden"
+        className="no-print fixed right-4 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_18px_40px_-18px_rgba(0,0,80,0.9)] lg:hidden"
         onClick={() => setVoiceOpen(true)}
         type="button"
       >
@@ -574,7 +574,7 @@ export function DigiVoiceApp() {
         <div
           aria-live="polite"
           className={cn(
-            "no-print fixed inset-x-3 bottom-20 z-[70] flex items-start gap-2.5 rounded-2xl border p-3 shadow-[0_22px_60px_-30px_rgba(20,44,32,0.8)] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:max-w-sm",
+            "no-print fixed inset-x-3 bottom-20 z-[70] flex items-start gap-2.5 rounded-2xl border p-3 shadow-[0_22px_60px_-30px_rgba(0,0,80,0.8)] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:max-w-sm",
             notice.tone === "success"
               ? "border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-950 dark:text-emerald-50"
               : notice.tone === "error"

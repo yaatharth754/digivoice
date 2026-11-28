@@ -505,7 +505,7 @@ function ShelfStat({
   tone?: "default" | "warning" | "saffron" | "success" | "muted"
 }) {
   const tones = {
-    default: "bg-primary/10 text-primary",
+    default: "bg-primary/10 text-primary-text",
     warning: "bg-amber-500/10 text-amber-600 dark:text-amber-300",
     saffron: "bg-saffron/20 text-[color:var(--clay)]",
     success: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300",

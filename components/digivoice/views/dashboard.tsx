@@ -54,8 +54,8 @@ import {
 import { useDigiVoice } from "@/lib/digivoice/store"
 
 const CHART_COLORS = [
-  { stroke: "stroke-emerald-600 dark:stroke-emerald-400", dot: "bg-emerald-600 dark:bg-emerald-400" },
-  { stroke: "stroke-amber-500 dark:stroke-amber-400", dot: "bg-amber-500 dark:bg-amber-400" },
+  { stroke: "stroke-blue-900 dark:stroke-blue-300", dot: "bg-blue-900 dark:bg-blue-300" },
+  { stroke: "stroke-rose-800 dark:stroke-rose-300", dot: "bg-rose-800 dark:bg-rose-300" },
   { stroke: "stroke-sky-500 dark:stroke-sky-400", dot: "bg-sky-500 dark:bg-sky-400" },
   { stroke: "stroke-rose-500 dark:stroke-rose-400", dot: "bg-rose-500 dark:bg-rose-400" },
   { stroke: "stroke-violet-500 dark:stroke-violet-400", dot: "bg-violet-500 dark:bg-violet-400" },
@@ -242,7 +242,7 @@ export default function DashboardView() {
             </div>
             <h2 className="mt-3 font-display text-[30px] leading-[1.08] tracking-tight sm:text-[36px]">
               Namaste, {state.shop.ownerName.split(" ")[0]} ji.
-              <span className="block text-primary/80">The counter is listening.</span>
+              <span className="block text-primary-text/80">The counter is listening.</span>
             </h2>
             <p className="mt-2 max-w-xl text-muted-foreground text-sm leading-relaxed">
               {todaySalesCount} bills worth {formatINR(todayRevenue)} are finalized today.
@@ -377,8 +377,8 @@ export default function DashboardView() {
             activities={[
               {
                 label: "REVENUE",
-                color: "#0f8a5f",
-                colorEnd: "#4bd39a",
+                color: "#1e3a8a",
+                colorEnd: "#5b7bd5",
                 size: 200,
                 current: Math.round(todayRevenue / 100),
                 target: 15000,
@@ -386,8 +386,8 @@ export default function DashboardView() {
               },
               {
                 label: "BILLS",
-                color: "#d99a2b",
-                colorEnd: "#f4c25f",
+                color: "#9f1239",
+                colorEnd: "#c77d8d",
                 size: 160,
                 current: todaySalesCount,
                 target: 20,
@@ -548,7 +548,7 @@ export default function DashboardView() {
               ) : (
                 top.map((product, index) => (
                   <li className="flex items-center gap-2.5" key={product.name}>
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-[10px] text-primary tabular">
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-[10px] text-primary-text tabular">
                       {index + 1}
                     </span>
                     <span className="min-w-0 flex-1">
@@ -641,7 +641,7 @@ export default function DashboardView() {
       {latestInvoice ? (
         <Panel className="flex flex-col items-start justify-between gap-3 bg-primary/[0.06] p-4 sm:flex-row sm:items-center">
           <div className="flex items-start gap-3">
-            <span className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <span className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary-text">
               <ReceiptText className="size-5" />
             </span>
             <div>
@@ -697,7 +697,7 @@ function HeroStat({
   return (
     <div className="rounded-2xl border border-border/60 bg-card/70 p-3 backdrop-blur-sm">
       <div className="flex items-center gap-1.5 text-muted-foreground">
-        <span className="flex size-6 items-center justify-center rounded-lg bg-primary/10 text-primary">
+        <span className="flex size-6 items-center justify-center rounded-lg bg-primary/10 text-primary-text">
           {icon}
         </span>
         <span className="font-semibold text-[9px] uppercase tracking-[0.14em]">
@@ -721,7 +721,7 @@ function MiniStat({
 }) {
   return (
     <div className="flex items-center gap-2.5 rounded-2xl border border-border/60 bg-card/45 px-3 py-2">
-      <span className="flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary">
+      <span className="flex size-8 items-center justify-center rounded-xl bg-primary/10 text-primary-text">
         {icon}
       </span>
       <span>

@@ -228,7 +228,7 @@ export function VoiceConsole({ className }: { className?: string }) {
           <span className="font-semibold text-[10px] text-muted-foreground uppercase tracking-[0.16em]">
             Parsed command
           </span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-[10px] text-primary">
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-medium text-[10px] text-primary-text">
             <Wand2 className="size-3" />
             {describeIntent(parsed.intent)}
           </span>

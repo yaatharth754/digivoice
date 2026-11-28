@@ -295,7 +295,7 @@ export default function SettingsView() {
             title="Theme"
           />
           <div className="mt-3 flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <span className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary-text">
               {theme === "dark" ? (
                 <Moon className="size-5" />
               ) : (
@@ -377,7 +377,7 @@ export default function SettingsView() {
       <Panel className="bg-muted/25 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <span className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <span className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary-text">
               <Database className="size-5" />
             </span>
             <div>

@@ -149,7 +149,7 @@ export function StatCard({
   className?: string
 }) {
   const tones = {
-    leaf: "bg-primary/10 text-primary",
+    leaf: "bg-primary/10 text-primary-text",
     saffron: "bg-saffron/18 text-[color:var(--saffron)]",
     clay: "bg-clay/15 text-clay",
     sky: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
@@ -277,7 +277,7 @@ export function ShopMark({ className }: { className?: string }) {
     <span
       aria-hidden="true"
       className={cn(
-        "relative flex size-10 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-[0_10px_24px_-12px_rgba(22,55,40,0.8)]",
+        "relative flex size-10 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-[0_10px_24px_-12px_rgba(0,0,80,0.8)]",
         className
       )}
     >
