@@ -312,7 +312,7 @@ export default function DashboardView() {
               )
             )}
           </div>
-          <StatusIsland className="scale-90" tasks={islandTasks} />
+          <StatusIsland className="shrink-0" tasks={islandTasks} />
         </div>
       </section>
 

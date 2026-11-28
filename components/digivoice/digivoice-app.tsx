@@ -80,8 +80,24 @@ export function DigiVoiceApp() {
     notify,
   } = useDigiVoice()
   const { theme, setTheme } = useTheme()
-  const [voiceOpen, setVoiceOpen] = React.useState(false)
+  const [voiceOpen, setVoiceOpen] = React.useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(min-width: 1280px)").matches
+  )
   const [moreOpen, setMoreOpen] = React.useState(false)
+  const voiceRef = React.useRef<HTMLElement>(null)
+  const voiceScrollReady = React.useRef(false)
+
+  React.useEffect(() => {
+    if (!voiceScrollReady.current) {
+      voiceScrollReady.current = true
+      return
+    }
+    if (voiceOpen && !window.matchMedia("(min-width: 1024px)").matches) {
+      voiceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+  }, [voiceOpen])
 
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -100,7 +116,7 @@ export function DigiVoiceApp() {
   }, [view])
 
   React.useEffect(() => {
-    if (!voiceOpen && !moreOpen && !confirmation) return
+    if (!moreOpen && !confirmation) return
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"]')
     const dialog = dialogs[dialogs.length - 1]
@@ -117,7 +133,7 @@ export function DigiVoiceApp() {
     const previous = document.body.style.overflow
     document.body.style.overflow = "hidden"
     return () => { document.body.style.overflow = previous; document.removeEventListener("keydown", trap); opener?.focus({ preventScroll: true }) }
-  }, [voiceOpen, moreOpen, confirmation])
+  }, [moreOpen, confirmation])
 
   if (!hydrated) {
     return <BootSplash />
@@ -225,8 +241,15 @@ export function DigiVoiceApp() {
               </div>
             </dl>
             <button
-              className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-full bg-primary/10 font-semibold text-primary-text text-xs transition hover:bg-primary/15"
-              onClick={() => setVoiceOpen(true)}
+              aria-expanded={voiceOpen}
+              aria-pressed={voiceOpen}
+              className={cn(
+                "mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-full font-semibold text-xs transition",
+                voiceOpen
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                  : "bg-primary/10 text-primary-text hover:bg-primary/15"
+              )}
+              onClick={() => setVoiceOpen((open) => !open)}
               type="button"
             >
               <Mic className="size-3.5" />
@@ -260,9 +283,10 @@ export function DigiVoiceApp() {
 
               <div className="ml-auto flex items-center gap-1.5">
                 <button
-                  aria-label="Open voice console"
+                  aria-expanded={voiceOpen}
+                  aria-label="Toggle voice console"
                   className="flex size-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition hover:text-foreground xl:hidden"
-                  onClick={() => setVoiceOpen(true)}
+                  onClick={() => setVoiceOpen((open) => !open)}
                   type="button"
                 >
                   <Mic className="size-4" />
@@ -330,43 +354,51 @@ export function DigiVoiceApp() {
             className="no-print mx-auto w-full max-w-[1460px] flex-1 px-3 pt-4 pb-28 sm:px-4 lg:px-6 lg:pb-10"
             id="app-main"
           >
-            <div className="mb-4 hidden items-end justify-between gap-3 lg:flex">
-              <div>
-                <p className="font-semibold text-[10px] text-muted-foreground uppercase tracking-[0.22em]">
-                  {state.shop.name}
-                </p>
-                <h1 className="font-display text-[26px] leading-tight tracking-tight">
-                  {TITLES[view]}
-                </h1>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/70 bg-card/60 px-2.5">
-                  <Sparkles className="size-3 text-saffron" />
-                  Voice-first retail
-                </span>
-                {activeOrder ? (
-                  <span className="inline-flex h-7 items-center rounded-full border border-border/70 bg-card/60 px-2.5 tabular">
-                    Open cart · {activeOrder.customerName}
-                  </span>
-                ) : null}
-              </div>
-            </div>
+            <div className={cn("flex flex-col gap-4", voiceOpen && "lg:flex-row lg:items-start")}>
+              <div className="min-w-0 flex-1">
+                <div className="mb-4 hidden items-end justify-between gap-3 lg:flex">
+                  <div>
+                    <p className="font-semibold text-[10px] text-muted-foreground uppercase tracking-[0.22em]">
+                      {state.shop.name}
+                    </p>
+                    <h1 className="font-display text-[26px] leading-tight tracking-tight">
+                      {TITLES[view]}
+                    </h1>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-border/70 bg-card/60 px-2.5">
+                      <Sparkles className="size-3 text-saffron" />
+                      Voice-first retail
+                    </span>
+                    {activeOrder ? (
+                      <span className="inline-flex h-7 items-center rounded-full border border-border/70 bg-card/60 px-2.5 tabular">
+                        Open cart · {activeOrder.customerName}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
 
-            {view === "dashboard" ? <DashboardView /> : null}
-            {view === "counter" ? <CounterView /> : null}
-            {view === "queue" ? <QueueView /> : null}
-            {view === "catalogue" ? <CatalogueView /> : null}
-            {view === "invoices" ? <InvoicesView /> : null}
-            {view === "insights" ? <InsightsView /> : null}
-            {view === "settings" ? <SettingsView /> : null}
+                {view === "dashboard" ? <DashboardView /> : null}
+                {view === "counter" ? <CounterView /> : null}
+                {view === "queue" ? <QueueView /> : null}
+                {view === "catalogue" ? <CatalogueView /> : null}
+                {view === "invoices" ? <InvoicesView /> : null}
+                {view === "insights" ? <InsightsView /> : null}
+                {view === "settings" ? <SettingsView /> : null}
+              </div>
+
+              {voiceOpen ? (
+                <section
+                  aria-label="Voice console"
+                  className="panel order-first w-full shrink-0 scroll-mt-28 p-4 lg:order-last lg:sticky lg:top-28 lg:max-h-[calc(100svh-8rem)] lg:w-[340px] lg:overflow-y-auto xl:w-[380px]"
+                  ref={voiceRef}
+                >
+                  <VoiceConsole onClose={() => setVoiceOpen(false)} />
+                </section>
+              ) : null}
+            </div>
           </main>
         </div>
-
-        <aside className="no-print sticky top-0 hidden h-svh w-[356px] shrink-0 border-border/60 border-l bg-card/20 px-4 py-4 backdrop-blur-md xl:flex">
-          <div className="panel h-full overflow-y-auto overscroll-contain min-h-0 w-full p-4">
-            <VoiceConsole />
-          </div>
-        </aside>
       </div>
 
       <nav
@@ -406,9 +438,10 @@ export function DigiVoiceApp() {
       </nav>
 
       <button
-        aria-label="Open voice console"
+        aria-expanded={voiceOpen}
+        aria-label="Toggle voice console"
         className="no-print fixed right-4 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_18px_40px_-18px_rgba(0,0,80,0.9)] lg:hidden"
-        onClick={() => setVoiceOpen(true)}
+        onClick={() => setVoiceOpen((open) => !open)}
         type="button"
       >
         <Mic className="size-5" />
@@ -460,38 +493,6 @@ export function DigiVoiceApp() {
                 </button>
               ))}
             </div>
-          </div>
-        </div>
-      ) : null}
-
-      {voiceOpen ? (
-        <div className="no-print fixed inset-0 z-50">
-          <button
-            aria-label="Close voice console"
-            className="absolute inset-0 bg-ink/25 backdrop-blur-[2px]"
-            onClick={() => setVoiceOpen(false)}
-            type="button"
-          />
-          <div
-            aria-label="Voice console"
-            aria-modal="true"
-            className="panel absolute inset-x-2 top-14 bottom-2 overscroll-contain overflow-y-auto p-4 sm:inset-x-auto sm:right-4 sm:w-[380px] lg:bottom-4"
-            role="dialog"
-          >
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-semibold text-[10px] text-muted-foreground uppercase tracking-[0.18em]">
-                Assistant
-              </span>
-              <button
-                aria-label="Close"
-                className="flex size-8 items-center justify-center rounded-full border border-border bg-card"
-                onClick={() => setVoiceOpen(false)}
-                type="button"
-              >
-                <X className="size-4" />
-              </button>
-            </div>
-            <VoiceConsole />
           </div>
         </div>
       ) : null}

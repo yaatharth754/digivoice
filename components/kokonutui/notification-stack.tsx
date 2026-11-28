@@ -178,6 +178,27 @@ export default function NotificationStack({
   const [focused, setFocused] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
+  // Hover closes on a short delay so a pointer that slips off while the stack
+  // is still resizing can come back before it collapses.
+  const hoverTimer = useRef<number | null>(null);
+
+  const openStack = () => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+    setHovered(true);
+  };
+
+  const closeStack = (delay = 180) => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+    }
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = null;
+      setHovered(false);
+    }, delay);
+  };
 
   const listRef = useRef<HTMLOListElement>(null);
   const swipeRefs = useRef(new Map<string, HTMLDivElement>());
@@ -205,6 +226,9 @@ export default function NotificationStack({
       }
       for (const frame of running.values()) {
         cancelAnimationFrame(frame);
+      }
+      if (hoverTimer.current !== null) {
+        window.clearTimeout(hoverTimer.current);
       }
       stopListening.current?.();
     };
@@ -530,12 +554,12 @@ export default function NotificationStack({
       onPointerEnter={(event) => {
         // Touch screens fire pointerenter on tap; only a real hover expands.
         if (event.pointerType === "mouse") {
-          setHovered(true);
+          openStack();
         }
       }}
       onPointerLeave={(event) => {
         if (event.pointerType === "mouse") {
-          setHovered(false);
+          closeStack();
         }
       }}
     >

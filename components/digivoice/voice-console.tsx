@@ -10,6 +10,7 @@ import {
   Mic,
   Sparkles,
   Wand2,
+  X,
 } from "lucide-react"
 
 interface Recognition {
@@ -46,7 +47,13 @@ const languageStyles: Record<string, string> = {
   Hinglish: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/10 dark:text-violet-300",
 }
 
-export function VoiceConsole({ className }: { className?: string }) {
+export function VoiceConsole({
+  className,
+  onClose,
+}: {
+  className?: string
+  onClose?: () => void
+}) {
   const {
     state,
     activeOrder,
@@ -149,14 +156,26 @@ export function VoiceConsole({ className }: { className?: string }) {
             Speak in English, Hindi or Hinglish.
           </p>
         </div>
-        <span
-          className={cn(
-            "inline-flex h-6 items-center rounded-full border px-2.5 font-semibold text-[10px] uppercase tracking-[0.12em]",
-            languageStyles[language]
-          )}
-        >
-          {language}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            className={cn(
+              "inline-flex h-6 items-center rounded-full border px-2.5 font-semibold text-[10px] uppercase tracking-[0.12em]",
+              languageStyles[language]
+            )}
+          >
+            {language}
+          </span>
+          {onClose ? (
+            <button
+              aria-label="Close voice console"
+              className="flex size-7 items-center justify-center rounded-full border border-border bg-card text-muted-foreground transition hover:text-foreground"
+              onClick={onClose}
+              type="button"
+            >
+              <X className="size-3.5" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <div className="rounded-[24px] border border-border/70 bg-card/75 p-3 shadow-[0_1px_0_rgba(255,255,255,0.7)_inset]">

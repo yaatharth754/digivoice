@@ -238,6 +238,36 @@ export function StatusIsland({
   const focusList = useRef(false);
   const focusPill = useRef(false);
   const skipOpen = useRef(false);
+  // Closing waits a moment so a pointer that slips off while the island
+  // reshapes can come back before it collapses. Without this the pill and the
+  // list can flicker open and shut under a resting cursor.
+  const closeTimer = useRef<number | null>(null);
+
+  const openIsland = useCallback(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setOpen(true);
+  }, []);
+
+  const closeIsland = useCallback((delay = 180) => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+    }
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      setOpen(false);
+    }, delay);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimer.current !== null) {
+        window.clearTimeout(closeTimer.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (expanded && focusList.current) {
@@ -257,12 +287,12 @@ export function StatusIsland({
     }
     const close = (event: globalThis.PointerEvent) => {
       if (!islandRef.current?.contains(event.target as Node)) {
-        setOpen(false);
+        closeIsland(0);
       }
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
-  }, [expanded]);
+  }, [expanded, closeIsland]);
 
   // Announce new tasks and status changes, not every progress tick.
   useEffect(() => {
@@ -314,43 +344,58 @@ export function StatusIsland({
     }
   }, [expanded]);
 
-  const handlePointerEnter = useCallback((event: PointerEvent) => {
-    if (event.pointerType === "mouse") {
-      setOpen(true);
-    }
-  }, []);
+  const handlePointerEnter = useCallback(
+    (event: PointerEvent) => {
+      if (event.pointerType === "mouse") {
+        openIsland();
+      }
+    },
+    [openIsland]
+  );
 
-  const handlePointerLeave = useCallback((event: PointerEvent) => {
-    if (event.pointerType === "mouse") {
-      setOpen(false);
-    }
-  }, []);
+  const handlePointerLeave = useCallback(
+    (event: PointerEvent) => {
+      if (event.pointerType === "mouse") {
+        closeIsland();
+      }
+    },
+    [closeIsland]
+  );
 
-  const handleBlur = useCallback((event: FocusEvent<HTMLDivElement>) => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      setOpen(false);
-    }
-  }, []);
+  const handleBlur = useCallback(
+    (event: FocusEvent<HTMLDivElement>) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        closeIsland();
+      }
+    },
+    [closeIsland]
+  );
 
-  const handleFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
-    if (skipOpen.current) {
-      skipOpen.current = false;
-      return;
-    }
-    if ((event.target as Node) === pillRef.current) {
-      focusList.current = true;
-    }
-    setOpen(true);
-  }, []);
+  const handleFocus = useCallback(
+    (event: FocusEvent<HTMLDivElement>) => {
+      if (skipOpen.current) {
+        skipOpen.current = false;
+        return;
+      }
+      if ((event.target as Node) === pillRef.current) {
+        focusList.current = true;
+      }
+      openIsland();
+    },
+    [openIsland]
+  );
 
-  const handleKeyDown = useCallback((event: KeyboardEvent) => {
-    if (event.key === "Escape") {
-      focusPill.current = Boolean(
-        islandRef.current?.contains(document.activeElement)
-      );
-      setOpen(false);
-    }
-  }, []);
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        focusPill.current = Boolean(
+          islandRef.current?.contains(document.activeElement)
+        );
+        closeIsland(0);
+      }
+    },
+    [closeIsland]
+  );
 
   return (
     <MotionConfig reducedMotion="user">
@@ -419,8 +464,8 @@ export function StatusIsland({
                   <button
                     aria-expanded={false}
                     aria-label={`${describe(current)}. ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"}, show all`}
-                    className="flex h-10 max-w-[calc(100vw-2rem)] items-center px-4 text-left focus-visible:outline-none"
-                    onClick={() => setOpen(true)}
+                    className="flex h-10 w-80 max-w-[calc(100vw-2rem)] items-center px-4 text-left focus-visible:outline-none"
+                    onClick={openIsland}
                     ref={pillRef}
                     type="button"
                   >
