@@ -399,7 +399,9 @@ export function StatusIsland({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className={cn("relative flex flex-col items-center", className)}>
+      <div className={cn("relative z-10 h-10 w-80 max-w-full", className)}
+        onPointerEnter={handlePointerEnter} onPointerLeave={handlePointerLeave}
+        onFocus={handleFocus} onBlur={handleBlur} onKeyDown={handleKeyDown} ref={islandRef}>
         <output aria-live="polite" className="sr-only">
           {announcement}
         </output>
@@ -407,7 +409,7 @@ export function StatusIsland({
           {current ? (
             <motion.div
               animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              className="relative"
+              className="absolute inset-x-0 top-0"
               exit={{ opacity: 0, y: 8, filter: "blur(4px)" }}
               initial={{ opacity: 0, y: 8, filter: "blur(4px)" }}
               key="island"
@@ -433,12 +435,6 @@ export function StatusIsland({
               <motion.div
                 className="relative overflow-hidden bg-zinc-950 text-white shadow-black/20 shadow-lg ring-1 ring-black/5 dark:bg-zinc-900 dark:ring-white/10"
                 layout
-                onBlur={handleBlur}
-                onFocus={handleFocus}
-                onKeyDown={handleKeyDown}
-                onPointerEnter={handlePointerEnter}
-                onPointerLeave={handlePointerLeave}
-                ref={islandRef}
                 style={{ borderRadius: 20 }}
                 transition={MORPH}
               >

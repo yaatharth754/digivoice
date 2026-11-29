@@ -16,7 +16,7 @@ export default defineConfig({
   webServer: {
     command: "npm run start -- --hostname 127.0.0.1 --port 3493",
     url: "http://127.0.0.1:3493",
-    env: { DATABASE_URL: "", SMTP_HOST: "", DIGIVOICE_OWNER_PASSWORD: "" },
+    env: { DATABASE_URL: "", SMTP_HOST: "", DIGIVOICE_OWNER_PASSWORD: "", SUPABASE_URL: "", SUPABASE_PUBLISHABLE_KEY: "" },
     reuseExistingServer: false,
   },
 })

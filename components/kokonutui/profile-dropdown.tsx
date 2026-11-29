@@ -1031,13 +1031,13 @@ export default function ProfileDropdown({
                     </button>
                   ) : null}
                   <Separator />
-                  <HoldSignOut
+                  {onSignOut && <HoldSignOut
                     duration={holdDuration}
                     onComplete={(via) => {
-                      onSignOut?.();
+                      onSignOut();
                       closeMenu(via, true);
                     }}
-                  />
+                  />}
                 </motion.div>
               </div>
 

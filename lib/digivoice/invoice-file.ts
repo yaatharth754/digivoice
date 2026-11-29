@@ -87,37 +87,3 @@ export async function invoicePdf(invoice: Invoice, fallback: Shop) {
   line("Total  " + formatINR(invoice.totalPaise), true)
   return pdf
 }
-
-export function downloadEmailDraft(
-  number: string,
-  recipient: string,
-  attachment: string
-) {
-  const boundary = "digivoice-" + crypto.randomUUID()
-  const safeNumber = number.replace(/[^\w-]/g, "_")
-  const body = [
-    "X-Unsent: 1",
-    "To: " + recipient,
-    "Subject: Invoice " + safeNumber,
-    "MIME-Version: 1.0",
-    `Content-Type: multipart/mixed; boundary="${boundary}"`,
-    "",
-    "--" + boundary,
-    "Content-Type: text/plain; charset=utf-8",
-    "",
-    "Please find your invoice attached.",
-    "",
-    "--" + boundary,
-    "Content-Type: application/pdf",
-    "Content-Transfer-Encoding: base64",
-    `Content-Disposition: attachment; filename="${safeNumber}.pdf"`,
-    "",
-    ...(attachment.match(/.{1,76}/g) ?? []),
-    "--" + boundary + "--",
-    "",
-  ].join("\r\n")
-  downloadFile(
-    new Blob([body], { type: "message/rfc822" }),
-    safeNumber + ".eml"
-  )
-}

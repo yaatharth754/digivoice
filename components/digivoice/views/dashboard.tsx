@@ -223,7 +223,7 @@ export default function DashboardView() {
 
   return (
     <div className="space-y-4">
-      <section className="panel relative overflow-hidden bg-gradient-to-br from-primary/[0.08] via-card/85 to-saffron/[0.14] p-5 sm:p-6">
+      <section className="panel relative z-10 bg-gradient-to-br from-primary/[0.08] via-card/85 to-saffron/[0.14] p-5 sm:p-6">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-24 -right-16 size-64 rounded-full bg-saffron/25 blur-3xl"

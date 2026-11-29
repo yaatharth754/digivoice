@@ -1,8 +1,10 @@
 "use client"
 
 import * as React from "react"
+import Link from "next/link"
 import { matchDeliveryReport } from "./delivery"
-import { downloadEmailDraft, downloadFile, invoicePdf } from "./invoice-file"
+import { downloadFile } from "./invoice-file"
+import { invoiceGmailUrl } from "./gmail"
 
 import {
   buildInvoiceNumber,
@@ -208,7 +210,6 @@ function selectFallbackOrder(state: AppState) {
 
 interface DigiVoiceContextValue {
   shared: boolean
-  smtp: boolean
   state: AppState
   hydrated: boolean
   view: AppView
@@ -251,10 +252,6 @@ interface DigiVoiceContextValue {
   cancelOrder: (orderId: string) => ActionResult
   generateInvoice: (orderId: string) => ActionResult<Invoice>
   importDeliveryReport: (invoiceId: string, report: string) => ActionResult
-  sendInvoiceEmail: (
-    invoiceId: string,
-    recipient?: string
-  ) => Promise<ActionResult<EmailEvent>>
   updateOrderCustomer: (
     orderId: string,
     patch: { customerName?: string; customerEmail?: string; customerPhone?: string; notes?: string }
@@ -280,7 +277,7 @@ interface DigiVoiceContextValue {
 
 const DigiVoiceContext = React.createContext<DigiVoiceContextValue | null>(null)
 
-export function DigiVoiceProvider({ children, shared = false, smtp = false }: { children: React.ReactNode; shared?: boolean; smtp?: boolean }) {
+export function DigiVoiceProvider({ children, shared = false, storageKey = STORAGE_KEY }: { children: React.ReactNode; shared?: boolean; storageKey?: string }) {
   const [state, setState] = React.useState<AppState>(() => createSeedState())
   const stateRef = React.useRef(state)
   const [hydrated, setHydrated] = React.useState(false)
@@ -301,6 +298,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
   const dismissNotice = React.useCallback(() => setNotice(null), [])
 
   const localSnapshot = React.useRef<string | null>(null)
+  const workspaceOwner = React.useRef<string | null>(null)
   const revision = React.useRef(0)
   const saved = React.useRef<AppState | null>(null)
   const saving = React.useRef(false)
@@ -312,17 +310,22 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
       try {
         if (shared) {
           const response = await fetch("/api/workspace", { cache: "no-store" })
-          if (!response.ok) throw new Error("Shared storage could not be opened. Check the database connection.")
+          if (response.status === 401) throw new Error("Sign in again to open your shop.")
+          if (!response.ok) {
+            const { error } = await response.json().catch(() => ({}))
+            throw new Error(error ?? "Shared storage could not be opened. Check the database connection.")
+          }
           const data = await response.json()
           const blank = createSeedState()
-          const next = data.snapshot ?? { ...blank, orders: [], invoices: [], tasks: [], voiceLogs: [],
-            dailySales: [], emailEvents: [], activeOrderId: "", shop: { ...blank.shop, name: "My shop", ownerName: "Owner", address: "", email: "", phone: "", gstin: "", upiId: "" } }
+          const next = data.snapshot ?? { ...blank, products: blank.products.map(p => ({...p, stock: 0})), orders: [], invoices: [], tasks: [], voiceLogs: [],
+            dailySales: [], emailEvents: [], activeOrderId: "", shop: { ...blank.shop, name: "My shop", ownerName: "Owner", notes: "", avatarSeed: "Owner:0", address: "", email: "", phone: "", gstin: "", upiId: "" } }
           if (cancelled) return
+          workspaceOwner.current = data.owner ?? null
           revision.current = data.revision
           saved.current = next
           commit(next)
         } else {
-          const stored = localStorage.getItem(STORAGE_KEY)
+          const stored = localStorage.getItem(storageKey)
           localSnapshot.current = stored
           if (stored) {
             const parsed = JSON.parse(stored)
@@ -338,15 +341,15 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
     }
     void load()
     return () => { cancelled = true }
-  }, [shared, commit])
+  }, [shared, commit, storageKey])
 
   React.useEffect(() => {
     if (!hydrated || storageError || saving.current || saved.current === state) return
     if (!shared) {
       try {
-        if (localStorage.getItem(STORAGE_KEY) !== localSnapshot.current) throw new Error("Another device or tab saved first. Export your unsaved changes, then reload.")
+        if (localStorage.getItem(storageKey) !== localSnapshot.current) throw new Error("Another device or tab saved first. Export your unsaved changes, then reload.")
         const snapshot = JSON.stringify({ state })
-        localStorage.setItem(STORAGE_KEY, snapshot)
+        localStorage.setItem(storageKey, snapshot)
         localSnapshot.current = snapshot
         saved.current = state
       } catch (error) {
@@ -361,7 +364,8 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
         while (saved.current !== stateRef.current) {
           const snapshot = stateRef.current
           const response = await fetch("/api/workspace", { method: "PUT", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ revision: revision.current, snapshot }) })
+            body: JSON.stringify({ revision: revision.current, snapshot, owner: workspaceOwner.current }) })
+          if (response.status === 401) throw new Error("Sign in again. Export your unsaved changes before leaving.")
           if (response.status === 409) throw new Error("Another device saved first. Export your unsaved changes, then reload the latest records.")
           if (!response.ok) throw new Error("Could not save to the database. Check the connection and retry.")
           revision.current = (await response.json()).revision
@@ -371,7 +375,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
       finally { saving.current = false }
     }
     void save()
-  }, [state, hydrated, shared, retry, storageError])
+  }, [state, hydrated, shared, retry, storageError, storageKey])
 
   React.useEffect(() => {
     if (!shared || !hydrated || storageError) return
@@ -382,7 +386,9 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
         const response = await fetch("/api/workspace", { cache: "no-store" })
         if (!response.ok) return
         const data = await response.json()
-        if (cancelled || saving.current || saved.current !== stateRef.current || data.revision <= revision.current) return
+        if (cancelled || saving.current || saved.current !== stateRef.current) return
+        if ((data.owner ?? null) !== workspaceOwner.current) { location.reload(); return }
+        if (data.revision <= revision.current) return
         revision.current = data.revision
         saved.current = data.snapshot
         commit(data.snapshot)
@@ -823,42 +829,21 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
     return { ok: true, message: "Recorded " + event.status.toLowerCase() + " for " + event.recipient + "." }
   }, [commit])
 
-  const sending = React.useRef(new Set<string>())
-  const sendInvoiceEmail = React.useCallback(async (invoiceId: string, recipientInput?: string): Promise<ActionResult<EmailEvent>> => {
+  const openInvoiceInGmail = React.useCallback((invoiceId: string, recipient?: string): ActionResult => {
     const current = stateRef.current
     const invoice = current.invoices.find(entry => entry.id === invoiceId)
-    const recipient = (recipientInput ?? invoice?.customerEmail ?? "").trim().toLowerCase()
-    if (!invoice || !/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(recipient)) return { ok: false, message: "Enter a valid customer email address." }
-    const key = invoiceId + ":" + recipient
-    if (sending.current.has(key)) return { ok: false, message: "This invoice is being prepared." }
-    if (smtp && current.emailEvents.some(e => e.invoiceId === invoiceId && e.recipient.toLowerCase() === recipient && ["PENDING","SENT","DELIVERED"].includes(e.status))) {
-      return { ok: false, message: "A send has already been recorded for this recipient." }
-    }
-    sending.current.add(key)
-    const event: EmailEvent = { id: uid("em"), invoiceId, recipient, subject: "Invoice " + invoice.number, status: "FAILED", at: new Date().toISOString() }
+    if (!invoice) return { ok: false, message: "Generate the invoice first." }
     try {
-      const pdf = await invoicePdf(invoice, current.shop)
-      const attachment = pdf.output("datauristring").split(",")[1]
-      if (!smtp) {
-        downloadEmailDraft(invoice.number, recipient, attachment)
-        return { ok: true, message: "Email draft downloaded. Open it in your mail app to send the attached PDF." }
-      }
-      event.status = "PENDING"
-      const response = await fetch("/api/invoice-email", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ invoiceId, number: invoice.number, recipient, attachment }) })
-      const result = await response.json()
-      if (!response.ok) { event.status = result.pending ? "PENDING" : "FAILED"; throw new Error(result.error || "SMTP send failed.") }
-      event.providerId = result.providerId
-      event.status = "SENT"
-    } catch (error) { event.error = error instanceof Error ? error.message : "Could not prepare the invoice." }
-    finally { sending.current.delete(key) }
-    if (smtp) {
-      const latest = stateRef.current
-      commit({ ...latest, emailEvents: [event, ...latest.emailEvents],
-        invoices: latest.invoices.map(entry => entry.id === invoiceId ? { ...entry, emailStatus: event.status } : entry) })
+      const link = document.createElement("a")
+      link.href = invoiceGmailUrl(invoice, current.shop, recipient ?? invoice.customerEmail ?? "")
+      link.target = "_blank"
+      link.rel = "noopener noreferrer"
+      link.click()
+      return { ok: true, message: "Review and send the invoice in Gmail. Attach the PDF there if needed." }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "Could not open Gmail." }
     }
-    return { ok: !event.error, message: event.error ?? "SMTP accepted the invoice for " + recipient + ".", data: event }
-  }, [commit, smtp])
+  }, [])
 
   const updateOrderCustomer = React.useCallback(
     (
@@ -1440,25 +1425,10 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
             })
             break
           }
-          const duplicate = next.emailEvents.find(
-            (event) =>
-              event.invoiceId === invoice.id &&
-              event.recipient.toLowerCase() === email.toLowerCase() &&
-              ["PENDING", "SENT", "DELIVERED"].includes(event.status)
-          )
-          if (duplicate && smtp) {
-            setOutcome({
-              ok: true,
-              reply: `Email to ${duplicate.recipient}: ${duplicate.status.toLowerCase()}.`,
-              orderId: order.id,
-              invoiceId: invoice.id,
-            })
-            break
-          }
           const confirmation: ConfirmationRequest = {
             id: uid("confirm"),
             action: "SEND_INVOICE",
-            title: smtp ? `Send ${invoice.number} to ${email}?` : `Download a draft for ${email}?`,
+            title: `Open Gmail for ${email}?`,
             description: `The email includes the invoice summary, shop details and grand total ${formatINR(invoice.totalPaise)}.`,
             destructive: false,
             orderId: order.id,
@@ -1467,7 +1437,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
           }
           setOutcome({
             ok: false,
-            reply: `Please confirm sending invoice ${invoice.number} to ${email}.`,
+            reply: `Confirm to prepare invoice ${invoice.number} in Gmail.`,
             confirmation,
             orderId: order.id,
             invoiceId: invoice.id,
@@ -1603,7 +1573,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
       notify(outcome.reply, outcome.ok ? "success" : outcome.confirmation ? "info" : "error")
       return outcome
     },
-    [commit, notify, smtp]
+    [commit, notify]
   )
 
   const confirmAction = React.useCallback(
@@ -1646,7 +1616,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
           }
         }
       } else if (pending.action === "SEND_INVOICE" && pending.invoiceId) {
-        const result = await sendInvoiceEmail(pending.invoiceId, pending.email)
+        const result = openInvoiceInGmail(pending.invoiceId, pending.email)
         outcome = { ...outcome, ok: result.ok, reply: result.message, invoiceId: pending.invoiceId }
       } else if (pending.action === "CANCEL_ORDER" && pending.orderId) {
         const current = stateRef.current
@@ -1707,7 +1677,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
       notify(outcome.reply, outcome.ok ? "success" : "info")
       return outcome
     },
-    [commit, confirmation, notify, markReady, sendInvoiceEmail]
+    [commit, confirmation, notify, markReady, openInvoiceInGmail]
   )
 
   const requestConfirmation = React.useCallback(
@@ -1759,8 +1729,8 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
         confirmation = {
           id: uid("confirm"),
           action,
-          title: smtp ? `Send ${invoice.number} to ${recipient}?` : `Download a draft for ${recipient}?`,
-          description: smtp ? "Your mailbox will send the attached invoice PDF." : "Open the draft in your email app and send it when ready.",
+          title: `Open Gmail for ${recipient}?`,
+          description: "Review the prefilled invoice in Gmail. Attach the downloaded PDF if needed, then send it from Gmail.",
           destructive: false,
           orderId: order.id,
           invoiceId: invoice.id,
@@ -1783,7 +1753,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
       setConfirmation(confirmation)
       return confirmation
     },
-    [notify, smtp]
+    [notify]
   )
 
   const answerQuestion = React.useCallback(
@@ -1944,7 +1914,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
   const dailySales = React.useMemo(() => dailyLedger(state.orders, state.products), [state.orders, state.products])
   const value = React.useMemo<DigiVoiceContextValue>(
     () => ({
-      shared, smtp, state: { ...state, dailySales },
+      shared, state: { ...state, dailySales },
       hydrated,
       view,
       setView,
@@ -1975,7 +1945,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
       setPriority,
       cancelOrder,
       generateInvoice,
-      importDeliveryReport, sendInvoiceEmail,
+      importDeliveryReport,
       updateOrderCustomer,
       addTask,
       toggleTask,
@@ -1987,7 +1957,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
       resetDemo,
     }),
     [
-      shared, smtp, state, dailySales,
+      shared, state, dailySales,
       hydrated,
       view,
       confirmation,
@@ -2016,7 +1986,7 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
       setPriority,
       cancelOrder,
       generateInvoice,
-      importDeliveryReport, sendInvoiceEmail,
+      importDeliveryReport,
       updateOrderCustomer,
       addTask,
       toggleTask,
@@ -2031,7 +2001,9 @@ export function DigiVoiceProvider({ children, shared = false, smtp = false }: { 
 
   if (storageError) return <main role="alert" className="panel mx-auto my-12 max-w-md space-y-4 p-6">
     <h1 className="font-display text-xl">Shop storage</h1><p>{storageError}</p>
+    {storageError.startsWith("Sign in again") && <a className="underline" href="/">Sign in again</a>}
     {hydrated && <button className="underline" onClick={() => downloadFile(new Blob([JSON.stringify(stateRef.current)], { type: "application/json" }), "digivoice-unsaved.json")}>Export unsaved records</button>}
+    {!hydrated && <Link href="/demo" className="underline">Try the demo shop</Link>}
     <button className="mx-3 underline" onClick={() => { if (!hydrated || storageError.startsWith("Another device")) location.reload(); else { setStorageError(""); setRetry(n => n + 1) } }}>Retry</button>
   </main>
   return <DigiVoiceContext.Provider value={value}>{children}</DigiVoiceContext.Provider>

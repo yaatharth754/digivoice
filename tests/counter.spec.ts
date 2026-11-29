@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 import { readFile } from "node:fs/promises"
 import type { AppState } from "../lib/digivoice/types"
 
-test("cart corrections, confirmation, PDF and email draft survive reload", async ({
+test("cart corrections, confirmation, PDF and Gmail draft survive reload", async ({
   page,
 }) => {
   await page.goto("/")
@@ -60,15 +60,29 @@ test("cart corrections, confirmation, PDF and email draft survive reload", async
   await page
     .getByRole("textbox", { name: "Customer email" })
     .fill("meera@example.test")
-  await page.getByRole("button", { name: "Prepare email draft" }).click()
-  const draft = page.waitForEvent("download")
+  await page.getByRole("button", { name: "Review Gmail draft" }).click()
+  const draft = page
+    .context()
+    .waitForEvent("request", (request) =>
+      request.url().startsWith("https://mail.google.com/mail/?")
+    )
+  await page
+    .context()
+    .route("https://mail.google.com/**", (route) =>
+      route.fulfill({ body: "Gmail compose test" })
+    )
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Download email draft" })
+    .getByRole("button", { name: "Open Gmail" })
     .click()
-  expect(await readFile((await (await draft).path())!, "utf8")).toContain(
-    "Content-Type: application/pdf"
-  )
+  const fields = new URL((await draft).url()).searchParams
+  expect(fields.get("to")).toBe("meera@example.test")
+  expect(fields.get("su")).toMatch(/^Invoice .+ from /)
+  expect(fields.get("body")).toContain("Invoice total:")
+  expect(fields.get("body")).toContain("Basmati Rice")
+  expect(
+    (await state()).invoices.find((i) => i.orderId === cart.id)?.emailStatus
+  ).toBe("NOT_SENT")
   await page.reload()
   await expect(input).toBeVisible()
   expect(
@@ -177,4 +191,68 @@ test("ambiguous products and missing prices leave the cart unchanged", async ({
     pricePaise: 12000,
     pendingVerification: true,
   })
+})
+
+test("dashboard task island retains its hit target through rapid hovering", async ({
+  page,
+}) => {
+  await page.goto("/")
+  const pill = page.getByRole("button", { name: /tasks?, show all/ })
+  await pill.scrollIntoViewIfNeeded()
+  const bounds = await pill.boundingBox()
+  if (!bounds) throw Error("Task island is missing")
+  const at = { x: bounds.x + 10, y: bounds.y + 10 }
+  const list = page.getByRole("list", { name: "Tasks", exact: true })
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.move(at.x, at.y)
+    await expect(list).toBeVisible()
+    await page.mouse.move(1, 1)
+  }
+  await expect(pill).toBeVisible()
+  await page.mouse.move(at.x, at.y)
+  await page.waitForTimeout(550)
+  await expect(list).toBeVisible()
+  await page.mouse.move(1, 1)
+  await expect(pill).toBeVisible()
+  const after = await pill.boundingBox()
+  expect(Math.abs(after!.y - bounds.y)).toBeLessThan(2)
+})
+
+test("public demo credentials open a writable sample shop without a hosted session", async ({
+  page,
+}) => {
+  await page.goto("/login")
+  await page.getByLabel("Email", { exact: true }).fill("demo@digivoice.example")
+  await page.getByLabel("Password", { exact: true }).fill("wrong password")
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
+  await expect(page.getByRole("status")).toContainText(
+    "Enter the demo password"
+  )
+  await page.getByLabel("Password", { exact: true }).fill("DigiVoiceDemo2026!")
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
+  await expect(page).toHaveURL(/\/demo$/)
+  await expect(
+    page.getByText("Sample records and changes stay in this browser.", {
+      exact: false,
+    })
+  ).toBeVisible()
+  const input = page.getByRole("textbox", { name: "Editable transcript" })
+  await input.fill("new order for Demo Buyer")
+  await input.press("Enter")
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        JSON.parse(
+          localStorage.getItem("digivoice.public-demo.v1") ?? "{}"
+        ).state?.orders.some(
+          (order: { customerName: string }) =>
+            order.customerName === "Demo Buyer"
+        )
+      )
+    )
+    .toBe(true)
+  expect(
+    await page.evaluate(() => localStorage.getItem("digivoice.state.v1"))
+  ).toBeNull()
+  expect((await page.request.get("/api/workspace")).ok()).toBe(false)
 })

@@ -176,7 +176,7 @@ export default function NotificationStack({
   const [heights, setHeights] = useState<Record<string, number>>({});
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [pinned, setPinned] = useState(false);
+  const [pinned, setPinned] = useState<boolean | null>(null);
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set());
   // Hover closes on a short delay so a pointer that slips off while the stack
   // is still resizing can come back before it collapses.
@@ -197,6 +197,7 @@ export default function NotificationStack({
     hoverTimer.current = window.setTimeout(() => {
       hoverTimer.current = null;
       setHovered(false);
+      setPinned(value => value === false ? null : value);
     }, delay);
   };
 
@@ -272,7 +273,7 @@ export default function NotificationStack({
     return () => observer.disconnect();
   }, []);
 
-  const expanded = (hovered || focused || pinned) && items.length > 1;
+  const expanded = (pinned ?? (hovered || focused)) && items.length > 1;
   const heightOf = (id: string) => heights[id] ?? FALLBACK_HEIGHT;
 
   // Cards that are on their way out no longer take up room, so the rest
@@ -574,7 +575,7 @@ export default function NotificationStack({
           <button
             aria-expanded={expanded}
             className="rounded-md px-2 py-1 text-sm text-zinc-500 transition-colors duration-150 hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-            onClick={() => setPinned((prev) => !prev)}
+            onClick={() => setPinned(!expanded)}
             type="button"
           >
             {expanded ? "Show less" : "Show all"}

@@ -63,8 +63,8 @@ const emailTone: Record<EmailStatus, string> = {
 }
 
 const emailLabel: Record<EmailStatus, string> = {
-  NOT_SENT: "Not sent",
-  PENDING: "Sending",
+  NOT_SENT: "No email record",
+  PENDING: "Pending",
   SENT: "Sent",
   DELIVERED: "Delivered",
   BOUNCED: "Bounced",
@@ -72,7 +72,7 @@ const emailLabel: Record<EmailStatus, string> = {
 }
 
 export default function InvoicesView() {
-  const { state, smtp, notify, requestConfirmation, setView } = useDigiVoice()
+  const { state, notify, requestConfirmation, setView } = useDigiVoice()
   const [query, setQuery] = React.useState("")
   const [filter, setFilter] = React.useState<InvoiceFilter>("all")
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
@@ -133,7 +133,7 @@ export default function InvoicesView() {
             ) : null}
           </div>
         }
-        description="Immutable bills, deterministic paise totals and an email trail that refuses duplicates."
+        description="Review finalized invoices, download PDFs, and prepare customer emails in Gmail."
         eyebrow="Invoices"
         title="Bills & receipts"
       />
@@ -153,9 +153,9 @@ export default function InvoicesView() {
           value={String(readyOrders.length)}
         />
         <InvoiceStat
-          hint="Waiting on an email"
+          hint="Gmail sends are tracked in Gmail"
           icon={<Mail className="size-4" />}
-          label="Not emailed"
+          label="No email record"
           tone="warning"
           value={String(unsentCount)}
         />
@@ -237,8 +237,8 @@ export default function InvoicesView() {
             {(
               [
                 ["all", `All ${state.invoices.length}`],
-                ["unsent", `Unsent ${unsentCount}`],
-                ["sent", `Sent ${state.invoices.length - unsentCount}`],
+                ["unsent", `No email record ${unsentCount}`],
+                ["sent", "Recorded sends"],
               ] as [InvoiceFilter, string][]
             ).map(([id, label]) => (
               <button
@@ -378,7 +378,7 @@ export default function InvoicesView() {
 
               <Panel className="p-4">
                 <SectionHeader
-                  description={smtp ? "Confirm the recipient to send the attached PDF through your mailbox." : "Open the downloaded draft in your mail app to send the attached PDF."}
+                  description="Open Gmail with the invoice details filled in. To include the PDF, download it and attach it in Gmail."
                   eyebrow="Email"
                   title="Send to the customer"
                 />
@@ -602,7 +602,7 @@ function InvoiceDetail({
 }
 
 function InvoiceMailer({ invoice }: { invoice: Invoice }) {
-  const { smtp, requestConfirmation } = useDigiVoice()
+  const { requestConfirmation } = useDigiVoice()
   const [recipient, setRecipient] = React.useState(invoice.customerEmail ?? "")
   return <form className="space-y-2" onSubmit={event => {
     event.preventDefault()
@@ -612,12 +612,12 @@ function InvoiceMailer({ invoice }: { invoice: Invoice }) {
       <input className={inputClass} value={recipient} type="email" required
         onChange={event => setRecipient(event.target.value)} placeholder="customer@example.com" />
     </label>
-    <ActionButton type="submit" size="sm"><Mail className="size-4" />{smtp ? "Review email" : "Prepare email draft"}</ActionButton>
+    <ActionButton type="submit" size="sm"><Mail className="size-4" />Review Gmail draft</ActionButton>
   </form>
 }
 
 function EmailTimeline({ invoiceId }: { invoiceId: string }) {
-  const { state, smtp, importDeliveryReport, notify } = useDigiVoice()
+  const { state, importDeliveryReport, notify } = useDigiVoice()
   const events = state.emailEvents
     .filter((event) => event.invoiceId === invoiceId)
     .slice()
@@ -631,7 +631,7 @@ function EmailTimeline({ invoiceId }: { invoiceId: string }) {
         </p>
         <LabelChip>{events.length} events</LabelChip>
       </div>
-      {smtp && events.some(e => e.status === "SENT") && <label className="mt-3 block text-xs">Import mailbox delivery receipt (.eml)
+      {events.some(e => e.status === "SENT") && <label className="mt-3 block text-xs">Import mailbox delivery receipt (.eml)
         <input type="file" accept=".eml,message/rfc822" className="mt-1 block w-full" onChange={async e => {
           const file = e.target.files?.[0]
           e.target.value = ""
@@ -645,8 +645,7 @@ function EmailTimeline({ invoiceId }: { invoiceId: string }) {
       </label>}
       {events.length === 0 ? (
         <p className="mt-2 rounded-xl bg-muted/35 px-2.5 py-2 text-[11px] text-muted-foreground">
-          No email has been sent for this invoice yet. The draft is safe to review
-          first.
+          Sent messages appear in Gmail. This history shows previously recorded delivery reports.
         </p>
       ) : (
         <ol className="mt-2 space-y-1.5">

@@ -47,7 +47,7 @@ function parseAvatar(seed: string, fallbackName: string, fallbackVariant: number
 }
 
 export default function SettingsView() {
-  const { state, shared, smtp, updateShop, resetDemo, notify, todayRevenue } = useDigiVoice()
+  const { state, shared, updateShop, resetDemo, notify, todayRevenue } = useDigiVoice()
   const { theme, setTheme } = useTheme()
   const shop = state.shop
 
@@ -383,7 +383,7 @@ export default function SettingsView() {
             <div>
               <p className="font-medium text-sm">{shared ? "Shared shop storage" : "Local demo store"}</p>
               <p className="mt-0.5 max-w-xl text-muted-foreground text-xs leading-relaxed">
-                {shared ? "Shop records save to the owner’s database." : "Shop records save in this browser."} {smtp ? "Invoice emails use the configured SMTP mailbox." : "Download an email draft with the invoice PDF and send it from your mail app."}
+                {shared ? "Shop records save to the owner’s database." : "Shop records save in this browser."} Invoice emails open in Gmail for review.
               </p>
             </div>
           </div>

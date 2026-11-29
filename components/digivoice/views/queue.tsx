@@ -15,7 +15,7 @@ import {
   Trash2,
 } from "lucide-react"
 
-import AIOrderStatus from "@/components/kokonutui/ai-order-status"
+import { TrackingPanel } from "./tracking"
 import HoldButton from "@/components/kokonutui/hold-button"
 import SmoothTab, { type SwipeTabItem } from "@/components/kokonutui/smooth-tab"
 import {
@@ -159,15 +159,16 @@ export default function QueueView() {
         </div>
 
         <div className="space-y-4">
+          <TrackingPanel />
           <Panel className="p-4">
             <SectionHeader
-              description="The highest-priority cart right now, with the expected turn at the counter."
+              description="The highest-priority cart right now, with its current status and total."
               eyebrow="Next pick"
               title={nextPick ? `${nextPick.customerName} is up` : "The queue is clear"}
             />
             <div className="mt-3">
               {nextPick ? (
-                <NextPick order={nextPick} />
+                <p>{nextPick.code} · {statusLabel(nextPick.status)} · {formatINR(nextPick.totalPaise)}</p>
               ) : (
                 <EmptyBlock
                   description="Everything is billed. Open a cart to start the next queue."
@@ -426,38 +427,6 @@ function QueueRow({ order, onOpen }: { order: Order; onOpen: () => void }) {
         ) : null}
       </div>
     </li>
-  )
-}
-
-function NextPick({ order }: { order: Order }) {
-  const { state } = useDigiVoice()
-  const waited = Math.max(1, waitedMinutes(order))
-  const expected = new Date(
-    new Date(order.createdAt).getTime() + 25 * 60_000
-  ).toISOString()
-  const progress =
-    order.status === "READY"
-      ? 0.92
-      : Math.min(0.9, Math.max(0.18, order.items.length / 8))
-
-  return (
-    <AIOrderStatus
-      className="max-w-none"
-      message={`Next pick — ${order.customerName} has been waiting ${waitedLabel(waited)}. ${
-        order.items.length
-      } items · ${statusLabel(order.status)}.`}
-      minuteMs={60_000}
-      order={{
-        merchant: state.shop.name,
-        orderId: order.code.replace("ORD-", ""),
-        courier: order.customerName,
-        vehicle: `${order.priority} priority · ${formatINR(order.totalPaise)}`,
-        minutes: waited,
-        progress,
-        arriveAt: clockTime(expected),
-      }}
-      status="on-the-way"
-    />
   )
 }
 

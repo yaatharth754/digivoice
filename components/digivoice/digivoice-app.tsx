@@ -1,5 +1,6 @@
 "use client"
 
+import { logout } from "@/app/login/actions"
 import * as React from "react"
 import { useTheme } from "next-themes"
 import {
@@ -62,7 +63,7 @@ const TITLES: Record<AppView, string> = {
   settings: "Settings",
 }
 
-export function DigiVoiceApp() {
+export function DigiVoiceApp({ authenticated = false }: { authenticated?: boolean }) {
   const {
     hydrated,
     state,
@@ -76,7 +77,7 @@ export function DigiVoiceApp() {
     clearConfirmation,
     notice,
     dismissNotice,
-    shared, smtp,
+    shared,
     notify,
   } = useDigiVoice()
   const { theme, setTheme } = useTheme()
@@ -319,11 +320,14 @@ export function DigiVoiceApp() {
                       label: "Catalogue",
                       onSelect: () => setView("catalogue"),
                     },
-
+                    ...(authenticated ? [{
+                      label: "Sign out",
+                      onSelect: async () => {
+                        try { const result = await logout(); if (result) notify(result, "error"); else window.location.replace("/login") }
+                        catch { notify("Sign-out failed. Please retry.", "error") }
+                      },
+                    }] : []),
                   ]}
-                  onSignOut={() =>
-                    notify("Close the browser session to leave this workspace.", "info")
-                  }
                   onThemeChange={(next) => setTheme(next)}
                   status="online"
                   theme={(theme ?? "system") as AccountTheme}
@@ -563,7 +567,7 @@ export function DigiVoiceApp() {
                 {confirmation.action === "FINALIZE_ORDER" ? "Mark ready" : confirmation.action === "GENERATE_INVOICE"
                   ? "Generate invoice"
                   : confirmation.action === "SEND_INVOICE"
-                    ? smtp ? "Send email" : "Download email draft"
+                    ? "Open Gmail"
                     : "Cancel order"}
               </ActionButton>
             </div>
