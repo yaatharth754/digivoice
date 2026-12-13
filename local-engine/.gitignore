@@ -1,0 +1,10 @@
+.venv/
+.env
+tools/
+voices/*.onnx
+voices/*.onnx.json
+generated/
+certs/
+__pycache__/
+.pytest_cache/
+*.pyc
